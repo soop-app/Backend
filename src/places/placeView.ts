@@ -54,8 +54,14 @@ export interface ViewContext {
 export const dbKey = (id: number) => `db:${id}`;
 export const kakaoKey = (id: string) => `kakao:${id}`;
 
+/** 카카오맵 링크 안의 "이름,위도,경도". 쉼표와 / 는 링크의 구분 기호라서 이름에서 뺌 */
+export function kakaoLinkPoint(name: string, at: LatLng): string {
+  const safe = name.replace(/[,/]+/g, ' ').replace(/\s+/g, ' ').trim() || '장소';
+  return `${encodeURIComponent(safe)},${at.lat},${at.lng}`;
+}
+
 export function kakaoMapUrl(name: string, at: LatLng): string {
-  return `https://map.kakao.com/link/map/${encodeURIComponent(name)},${at.lat},${at.lng}`;
+  return `https://map.kakao.com/link/map/${kakaoLinkPoint(name, at)}`;
 }
 
 /**

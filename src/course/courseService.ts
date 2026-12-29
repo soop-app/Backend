@@ -2,7 +2,7 @@ import type { CartService } from '../cart/cartService.js';
 import { ConflictError, PlaceNotFoundError } from '../errors.js';
 import type { PlaceRepository } from '../places/placeRepository.js';
 import type { KakaoPlaces } from '../places/placeSearch.js';
-import { kakaoMapUrl } from '../places/placeView.js';
+import { kakaoLinkPoint, kakaoMapUrl } from '../places/placeView.js';
 import { estimatedTravelTimes, type Leg, type TravelTimes } from '../routing/travelTimes.js';
 import { formatMinutes } from '../time.js';
 import type { Category, LatLng, Transport } from '../types.js';
@@ -53,6 +53,8 @@ export interface CourseResult {
   transport: Transport;
   start: { name: string; lat: number; lng: number; departAt: string };
   stops: CourseStop[];
+  /** 코스 전체를 카카오맵 길찾기로 여는 링크 ('지도 앱으로 길찾기') */
+  directionsUrl: string;
   dropped: Array<{ placeId: string; name: string; reason: string }>;
   summary: {
     startAt: string;
@@ -74,8 +76,14 @@ export interface CourseResult {
 }
 
 const directions = (from: LatLng & { name: string }, to: LatLng & { name: string }) =>
-  `https://map.kakao.com/link/from/${encodeURIComponent(from.name)},${from.lat},${from.lng}` +
-  `/to/${encodeURIComponent(to.name)},${to.lat},${to.lng}`;
+  `https://map.kakao.com/link/from/${kakaoLinkPoint(from.name, from)}/to/${kakaoLinkPoint(to.name, to)}`;
+
+/**
+ * 출발 → 모든 장소를 순서대로 잇는 카카오맵 길찾기 링크
+ * 형식: https://apis.map.kakao.com/web/guide/ (경유지 최대 5개, 장바구니가 최대 5곳이라 경유지는 많아야 4개)
+ */
+const wholeRoute = (mode: Transport, points: Array<LatLng & { name: string }>) =>
+  `https://map.kakao.com/link/by/${mode}/${points.map((p) => kakaoLinkPoint(p.name, p)).join('/')}`;
 
 export class CourseService {
   constructor(
@@ -229,6 +237,7 @@ export class CourseService {
       transport,
       start: { ...start, departAt: formatMinutes(req.startMinutes) },
       stops,
+      directionsUrl: wholeRoute(transport, [start, ...stops]),
       dropped: plan.dropped.map((d) => ({ placeId: d.place.placeId, name: d.place.name, reason: d.reason })),
       summary: {
         startAt: formatMinutes(req.startMinutes),

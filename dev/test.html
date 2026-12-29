@@ -202,7 +202,7 @@ $('routeForm').onsubmit = (ev) => {
     const r = await api('POST', '/api/courses/optimize', body), s = r.summary;
     const way = r.transport === 'walk' ? '도보' : '자동차';
     $('route').replaceChildren(
-      el('div', { className: 'sum' }, el('strong', {}, `${s.startAt} ~ ${s.endAt}`), ` · ${s.placeCount}곳 · 이동 ${s.travelMinutes}분`, el('br'),
+      el('div', { className: 'sum' }, el('strong', {}, `${s.startAt} ~ ${s.endAt}`), ` · ${s.placeCount}곳 · 이동 ${s.travelMinutes}분 `, link(r.directionsUrl, '코스 전체 길찾기'), el('br'),
         s.unknownPriceCount === s.placeCount ? '2인 비용을 알 수 없어요' : `2인 ${won(s.costForTwo)}`, s.unknownPriceCount ? ` (가격 미확인 ${s.unknownPriceCount}곳 제외)` : '', s.budgetLeft !== null && s.unknownPriceCount < s.placeCount ? ` · ${s.budgetLeft < 0 ? '예산 초과 ' + won(-s.budgetLeft) : '남은 예산 ' + won(s.budgetLeft)}` : ''),
       el('ol', { className: 'list' }, el('li', {}, `${r.start.departAt} ${r.start.name} 출발`), ...r.stops.map((p) => {
         const t = p.travelFromPrevious;
