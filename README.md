@@ -61,6 +61,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | POST | `/api/auth/logout` | 마이페이지 로그아웃 | 이 기기만 로그아웃 |
 | GET | `/api/me` | 마이페이지 | 이름·이메일·로그인 방식 |
 | DELETE | `/api/me` | 회원 탈퇴 | 모든 데이터 삭제 |
+| GET | `/api/regions` | 홈 `데이트 지역` | 지역 목록 `{ regions: [{ name, lat, lng }] }`. `name`을 검색의 `region`에 그대로 넣어요 |
 | GET | `/api/places/search` | 홈 → 검색 결과 | 장소 검색 (필터·정렬) |
 | GET | `/api/places/:id` | 장소 상세 | 장소 하나 (`db:1`, `kakao:12345`) |
 | GET | `/api/locations/search?q=` | 내 코스 `출발 위치` | 출발 위치 후보 최대 10곳 |

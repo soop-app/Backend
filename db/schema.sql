@@ -53,6 +53,22 @@ CREATE TABLE IF NOT EXISTS place_hours (
 ALTER TABLE place_hours DROP CONSTRAINT IF EXISTS place_hours_pkey;
 ALTER TABLE place_hours ADD PRIMARY KEY (place_id, day_of_week, open_time);
 
+-- v0.8: 홈 화면 '데이트 지역' 목록. key 는 places.region 과 같은 이름 ('동'을 뺀 이름), name 은 화면에 보이는 이름
+-- 처음 한 번만 넣고, 나중에 바꾼 순서·숨김은 그대로 둡니다. (안 보이게 하려면 지우지 말고 is_active = FALSE)
+CREATE TABLE IF NOT EXISTS regions (
+  key         TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  lat         DOUBLE PRECISION NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lng         DOUBLE PRECISION NOT NULL CHECK (lng BETWEEN -180 AND 180),
+  sort_order  INTEGER NOT NULL,
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE
+);
+INSERT INTO regions (key, name, lat, lng, sort_order) VALUES
+  ('성수', '성수동', 37.5446, 127.0559, 1),
+  ('홍대', '홍대', 37.5572, 126.9245, 2),
+  ('강남', '강남', 37.4979, 127.0276, 3)
+ON CONFLICT (key) DO NOTHING;
+
 -- v0.2: 장바구니 ("내 코스"에 담은 장소, 최대 5개)
 -- user_id 는 로그인 전까지 앱이 만든 임시 ID, 로그인 후에는 실제 계정 ID 를 넣습니다.
 -- 카카오 장소는 사용자가 직접 담은 것만, 화면에 필요한 최소 정보(place_snapshot)만 저장합니다.

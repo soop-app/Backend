@@ -11,6 +11,7 @@ import { cors } from './cors.js';
 import { CourseService } from './course/courseService.js';
 import { ConflictError, CourseNotFoundError, LoginUnavailableError, PlaceNotFoundError, RegionNotFoundError, SearchUnavailableError } from './errors.js';
 import type { PlaceRepository } from './places/placeRepository.js';
+import { InMemoryRegionRepository, type RegionRepository } from './places/regionRepository.js';
 import { PlaceSearchService, type KakaoPlaces } from './places/placeSearch.js';
 import { authRouter } from './routes/auth.js';
 import { cartRouter } from './routes/cart.js';
@@ -19,6 +20,7 @@ import { coursesRouter } from './routes/courses.js';
 import { locationsRouter } from './routes/locations.js';
 import { meRouter } from './routes/me.js';
 import { placesRouter } from './routes/places.js';
+import { regionsRouter } from './routes/regions.js';
 import type { TravelTimes } from './routing/travelTimes.js';
 import { InMemorySavedCourseRepository, type SavedCourseRepository } from './saved/savedCourseRepository.js';
 import { SavedCourseService } from './saved/savedCourseService.js';
@@ -26,6 +28,8 @@ import { InMemoryTasteRepository, type TasteRepository } from './taste/tasteRepo
 
 export interface AppOptions {
   places: PlaceRepository;
+  /** 홈 화면의 지역 목록. 없으면 기본 지역 */
+  regions?: RegionRepository;
   /** 카카오 키가 없으면 null (우리 DB 장소만 사용) */
   kakao: KakaoPlaces | null;
   /** 없으면 메모리 장바구니 (서버를 끄면 사라짐) */
@@ -51,7 +55,8 @@ export interface AppOptions {
 }
 
 export function createApp(opts: AppOptions) {
-  const search = new PlaceSearchService(opts.places, opts.kakao);
+  const regions = opts.regions ?? new InMemoryRegionRepository();
+  const search = new PlaceSearchService(opts.places, opts.kakao, regions);
   const carts = opts.carts ?? new InMemoryCartRepository();
   const savedCourses = opts.savedCourses ?? new InMemorySavedCourseRepository();
   const tastes = opts.tastes ?? new InMemoryTasteRepository();
@@ -88,6 +93,7 @@ export function createApp(opts: AppOptions) {
   );
   app.use('/api', identify(auth, allowGuest));
   app.use('/api/auth', authRouter({ auth, allowGuest, onLogin: (guest, user) => saved.moveDrafts(guest, user) }));
+  app.use('/api/regions', regionsRouter(regions));
   app.use('/api/places', placesRouter({ places: opts.places, search, cart }));
   app.use('/api/locations', locationsRouter(opts.kakao));
   app.use('/api/me', meRouter(tastes, auth));

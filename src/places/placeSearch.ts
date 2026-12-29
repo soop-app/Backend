@@ -3,6 +3,8 @@ import { distanceMeters } from '../geo.js';
 import type { KakaoLocalClient, KakaoPlace } from '../kakao/kakaoLocalClient.js';
 import { CATEGORIES, type Category, type LatLng, type Transport } from '../types.js';
 import type { PlaceRepository } from './placeRepository.js';
+import { normalizeRegion } from './region.js';
+import { InMemoryRegionRepository, type RegionRepository } from './regionRepository.js';
 import { viewFromKakao, viewFromPlace, type PlaceView, type ViewContext } from './placeView.js';
 
 export type KakaoPlaces = Pick<KakaoLocalClient, 'searchKeyword' | 'searchCategory' | 'findNearestStation'>;
@@ -56,6 +58,7 @@ export class PlaceSearchService {
   constructor(
     private readonly places: PlaceRepository,
     private readonly kakao: KakaoPlaces | null,
+    private readonly regions: RegionRepository = new InMemoryRegionRepository(),
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -214,6 +217,8 @@ export class PlaceSearchService {
     dbPlaces: Array<{ lat: number; lng: number }>,
     onError: (e: unknown) => void,
   ): Promise<LatLng> {
+    const known = (await this.regions.list()).find((r) => normalizeRegion(r.name) === normalizeRegion(region));
+    if (known) return { lat: known.lat, lng: known.lng };
     if (dbPlaces.length > 0) {
       return {
         lat: dbPlaces.reduce((s, p) => s + p.lat, 0) / dbPlaces.length,

@@ -13,6 +13,7 @@ import { KakaoLocalClient } from './kakao/kakaoLocalClient.js';
 import { InMemoryPlaceRepository } from './places/inMemoryPlaceRepository.js';
 import type { PlaceRepository } from './places/placeRepository.js';
 import { PostgresPlaceRepository } from './places/postgresPlaceRepository.js';
+import { PostgresRegionRepository, type RegionRepository } from './places/regionRepository.js';
 import { SEED_PLACES } from './places/seedData.js';
 import { KakaoTravelTimes } from './routing/travelTimes.js';
 import { PostgresSavedCourseRepository } from './saved/postgresSavedCourseRepository.js';
@@ -21,6 +22,7 @@ import { PostgresTasteRepository } from './taste/postgresTasteRepository.js';
 import { InMemoryTasteRepository, type TasteRepository } from './taste/tasteRepository.js';
 
 let places: PlaceRepository;
+let regions: RegionRepository | undefined; // 없으면 기본 지역
 let carts: CartRepository;
 let savedCourses: SavedCourseRepository;
 let tastes: TasteRepository;
@@ -28,6 +30,7 @@ let accounts: AccountRepository | undefined; // 없으면 메모리
 if (config.DATABASE_URL) {
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
   places = new PostgresPlaceRepository(pool);
+  regions = new PostgresRegionRepository(pool);
   carts = new PostgresCartRepository(pool);
   savedCourses = new PostgresSavedCourseRepository(pool);
   tastes = new PostgresTasteRepository(pool);
@@ -64,7 +67,7 @@ if (process.env.NODE_ENV !== 'production') {
   const testPage = fileURLToPath(new URL('../dev/test.html', import.meta.url));
   server.get('/test', (_req, res) => res.sendFile(testPage));
 }
-server.use(createApp({ places, kakao, carts, savedCourses, tastes, accounts, kakaoLogin, googleLogin, appleLogin, travel, corsOrigins: config.CORS_ORIGINS }));
+server.use(createApp({ places, regions, kakao, carts, savedCourses, tastes, accounts, kakaoLogin, googleLogin, appleLogin, travel, corsOrigins: config.CORS_ORIGINS }));
 server.listen(config.PORT, () => {
   console.log(`서버 실행 중: http://localhost:${config.PORT}`);
   if (process.env.NODE_ENV !== 'production') console.log(`테스트 페이지: http://localhost:${config.PORT}/test`);
