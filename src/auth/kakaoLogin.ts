@@ -1,10 +1,19 @@
 import { z } from 'zod';
 import type { FetchLike } from '../kakao/kakaoLocalClient.js';
+import { InvalidSocialTokenError, SocialLoginUnavailableError } from './socialLogin.js';
 
 /** 카카오가 "이 토큰은 가짜거나 만료됐다"고 했거나, 우리 앱에서 받은 토큰이 아닐 때 → 401 */
-export class InvalidKakaoTokenError extends Error {}
+export class InvalidKakaoTokenError extends InvalidSocialTokenError {
+  constructor(message: string) {
+    super('kakao', message);
+  }
+}
 /** 카카오에 물어볼 수 없을 때 (연결 실패·일시 장애) → 503 */
-export class KakaoLoginUnavailableError extends Error {}
+export class KakaoLoginUnavailableError extends SocialLoginUnavailableError {
+  constructor(message: string) {
+    super('kakao', message);
+  }
+}
 
 export interface KakaoProfile {
   kakaoId: string;

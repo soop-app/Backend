@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export type Provider = 'kakao'; // 애플 로그인을 만들면 'apple' 추가
+export type Provider = 'kakao' | 'google' | 'apple';
 
 export interface User {
   /** 'user:…' — X-User-Id 로는 보낼 수 없는 글자(:)를 넣어서, 임시 ID 로 회원인 척할 수 없게 함 */

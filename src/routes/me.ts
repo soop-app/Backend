@@ -36,7 +36,7 @@ const view = (s: SavedTaste | null) => ({
 const withdrawSchema = z.object({ kakaoAccessToken: kakaoToken.optional() }).strict();
 
 /** 내 정보: 회원 정보·탈퇴(로그인 필요), 취향 */
-export function meRouter(tastes: TasteRepository, auth: AuthService | null): Router {
+export function meRouter(tastes: TasteRepository, auth: AuthService): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -51,7 +51,7 @@ export function meRouter(tastes: TasteRepository, auth: AuthService | null): Rou
     if (!login) return;
     const body = parseOr400(withdrawSchema, req.body ?? {}, res);
     if (!body) return;
-    res.json({ deleted: true, ...(await auth!.withdraw(login.user, body.kakaoAccessToken)) });
+    res.json({ deleted: true, ...(await auth.withdraw(login.user, body.kakaoAccessToken)) });
   });
 
   router.get('/taste', async (req, res) => {

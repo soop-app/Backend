@@ -38,7 +38,8 @@
 </head>
 <body>
 <header><h1>백엔드 테스트 페이지</h1><span id="health" class="sub" role="status">서버 확인 중…</span><form id="loginForm" style="margin:0 0 0 auto;align-items:center">
-  <input name="token" type="password" placeholder="카카오 액세스 토큰" aria-label="카카오 액세스 토큰" autocomplete="off" required style="width:190px">
+  <select name="provider" aria-label="로그인 방법"><option value="kakao">카카오</option><option value="google">Google</option><option value="apple">Apple</option></select>
+  <input name="token" type="password" placeholder="받은 토큰" aria-label="받은 토큰" autocomplete="off" required style="width:190px">
   <button class="main">로그인</button>
 </form>
 <span id="loginInfo" hidden></span></header>
@@ -229,17 +230,19 @@ const reloadMine = async () => {
   $('route').replaceChildren(); showSave(null);
   cart = await api('GET', '/api/cart'); drawCart(); await loadSaved();
 };
+const TOKEN_FIELD = { kakao: 'accessToken', google: 'idToken', apple: 'identityToken' };
+const LOGIN_LABEL = { kakao: '카카오', google: 'Google', apple: 'Apple' };
 $('loginForm').onsubmit = (ev) => {
   ev.preventDefault();
   submit(ev.target, 'loginErr', async (f) => {
-    const r = await api('POST', '/api/auth/kakao', { accessToken: f.get('token').trim(), guestId: userId });
+    const r = await api('POST', `/api/auth/${f.get('provider')}`, { [TOKEN_FIELD[f.get('provider')]]: f.get('token').trim(), guestId: userId });
     ev.target.reset(); loginToken = r.token; ev.target.hidden = true;
     const out = el('button', { type: 'button' }, '로그아웃');
     out.onclick = async () => {
       try { await api('POST', '/api/auth/logout'); } catch (e) { showErr('loginErr', e); }
       loginToken = null; $('loginInfo').hidden = true; ev.target.hidden = false; await reloadMine();
     };
-    $('loginInfo').replaceChildren(`${r.user.nickname || '이름 없음'} 님 (카카오${r.isNewUser ? ', 새 회원' : ''}) `, out);
+    $('loginInfo').replaceChildren(`${r.user.nickname || '이름 없음'} 님 (${LOGIN_LABEL[r.user.provider]}${r.isNewUser ? ', 새 회원' : ''}) `, out);
     $('loginInfo').hidden = false;
     await reloadMine();
   });

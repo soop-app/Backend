@@ -57,7 +57,7 @@ const identity = (res: Response) => res.locals as Identity;
  * 1) Authorization: Bearer 토큰 → 회원. 토큰이 틀렸으면 임시 ID 가 있어도 401
  * 2) 토큰이 없으면 X-User-Id → 임시 사용자 (allowGuest 일 때만. 배포 환경에서는 꺼짐)
  */
-export function identify(auth: AuthService | null, allowGuest: boolean): RequestHandler {
+export function identify(auth: AuthService, allowGuest: boolean): RequestHandler {
   return async (req, res, next) => {
     const id = identity(res);
     id.allowGuest = allowGuest;
@@ -66,11 +66,11 @@ export function identify(auth: AuthService | null, allowGuest: boolean): Request
     const header = req.get('authorization');
     if (header !== undefined) {
       const token = /^Bearer ([A-Za-z0-9_-]{20,200})$/i.exec(header)?.[1];
-      const user = token && auth ? await auth.authenticate(token) : null;
+      const user = token ? await auth.authenticate(token) : null;
       if (user) {
         id.userId = user.id;
         id.login = { user, token: token! };
-      } else if (!(req.method === 'POST' && req.path === '/auth/kakao')) {
+      } else if (!(req.method === 'POST' && /^\/auth\/(kakao|google|apple)$/.test(req.path))) {
         // 만료된 토큰이 헤더에 남아 있어도 다시 로그인은 할 수 있어야 함
         res.status(401).json({ error: { code: 'INVALID_TOKEN', message: '로그인이 만료됐어요. 다시 로그인해 주세요.' } });
         return;

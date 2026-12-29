@@ -2,7 +2,9 @@ import express, { type ErrorRequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import { InMemoryAccountRepository, type AccountRepository, type UserData } from './auth/accountRepository.js';
 import { AuthService } from './auth/authService.js';
-import { InvalidKakaoTokenError, KakaoLoginUnavailableError, type KakaoLogin } from './auth/kakaoLogin.js';
+import type { IdTokenLogin } from './auth/idTokenLogin.js';
+import type { KakaoLogin } from './auth/kakaoLogin.js';
+import { InvalidSocialTokenError, PROVIDER_LABEL, SocialLoginUnavailableError } from './auth/socialLogin.js';
 import { InMemoryCartRepository, type CartRepository } from './cart/cartRepository.js';
 import { CartService } from './cart/cartService.js';
 import { cors } from './cors.js';
@@ -32,8 +34,10 @@ export interface AppOptions {
   savedCourses?: SavedCourseRepository;
   /** 없으면 메모리에 저장 (서버를 끄면 사라짐) */
   tastes?: TasteRepository;
-  /** 카카오 로그인. 없으면 로그인 기능이 꺼짐 (503) */
+  /** 로그인 화면의 세 버튼. 없는 것만 꺼짐 (503) */
   kakaoLogin?: KakaoLogin | null;
+  googleLogin?: IdTokenLogin | null;
+  appleLogin?: IdTokenLogin | null;
   /** 회원·로그인 상태. 없으면 메모리에 저장 */
   accounts?: AccountRepository;
   /** 로그인 없이 X-User-Id 로 쓸 수 있는지. 배포 환경(NODE_ENV=production)에서는 기본으로 꺼짐 */
@@ -52,9 +56,11 @@ export function createApp(opts: AppOptions) {
   const savedCourses = opts.savedCourses ?? new InMemorySavedCourseRepository();
   const tastes = opts.tastes ?? new InMemoryTasteRepository();
   const memoryData = [carts, savedCourses, tastes].filter((r): r is typeof r & UserData => 'moveUser' in r);
-  const auth = opts.kakaoLogin
-    ? new AuthService(opts.accounts ?? new InMemoryAccountRepository(memoryData), opts.kakaoLogin)
-    : null;
+  const auth = new AuthService(opts.accounts ?? new InMemoryAccountRepository(memoryData), {
+    kakao: opts.kakaoLogin,
+    google: opts.googleLogin,
+    apple: opts.appleLogin,
+  });
   const allowGuest = opts.allowGuest ?? process.env.NODE_ENV !== 'production';
 
   const cart = new CartService(carts, opts.places, search);
@@ -106,13 +112,18 @@ export function createApp(opts: AppOptions) {
       res.status(404).json({ error: { code: err.code, message: err.message } });
       return;
     }
-    if (err instanceof InvalidKakaoTokenError) {
-      res.status(401).json({ error: { code: 'INVALID_KAKAO_TOKEN', message: '카카오 로그인을 확인하지 못했어요. 다시 로그인해 주세요.' } });
+    if (err instanceof InvalidSocialTokenError) {
+      const code = `INVALID_${err.provider.toUpperCase()}_TOKEN`;
+      res.status(401).json({ error: { code, message: `${PROVIDER_LABEL[err.provider]} 로그인을 확인하지 못했어요. 다시 로그인해 주세요.` } });
       return;
     }
-    if (err instanceof LoginUnavailableError || err instanceof KakaoLoginUnavailableError) {
-      if (err instanceof KakaoLoginUnavailableError) console.warn('[kakao login]', err.message);
-      res.status(503).json({ error: { code: 'LOGIN_UNAVAILABLE', message: new LoginUnavailableError().message } });
+    if (err instanceof SocialLoginUnavailableError) {
+      console.warn(`[${err.provider} login]`, err.message);
+      res.status(503).json({ error: { code: 'LOGIN_UNAVAILABLE', message: new LoginUnavailableError(PROVIDER_LABEL[err.provider]).message } });
+      return;
+    }
+    if (err instanceof LoginUnavailableError) {
+      res.status(503).json({ error: { code: 'LOGIN_UNAVAILABLE', message: err.message } });
       return;
     }
     if (err instanceof SearchUnavailableError) {

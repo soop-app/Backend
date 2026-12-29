@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { AccountRepository, User } from './accountRepository.js';
+import { LoginUnavailableError } from '../errors.js';
+import type { AccountRepository, Provider, User } from './accountRepository.js';
+import type { IdTokenLogin, IdTokenProfile } from './idTokenLogin.js';
 import type { KakaoLogin } from './kakaoLogin.js';
+import { PROVIDER_LABEL } from './socialLogin.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 마지막으로 쓴 뒤 30일이 지나면 다시 로그인 */
@@ -9,25 +12,33 @@ export const SESSION_DAYS = 30;
 /** 토큰은 256비트 무작위 값이라, 느린 암호 해시 없이 SHA-256 으로 충분함 */
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
+/** 설정하지 않은 로그인은 null (그 버튼만 503) */
+export interface SocialLogins {
+  kakao?: KakaoLogin | null;
+  google?: IdTokenLogin | null;
+  apple?: IdTokenLogin | null;
+}
+
 export class AuthService {
   constructor(
     private readonly accounts: AccountRepository,
-    private readonly kakao: KakaoLogin,
+    private readonly logins: SocialLogins,
     private readonly now: () => number = Date.now,
   ) {}
 
-  async loginWithKakao(accessToken: string, guestId?: string) {
-    const p = await this.kakao.verify(accessToken);
+  /** name: 애플은 이름을 토큰에 넣지 않고 첫 로그인 때 앱에만 줘서, 앱이 따로 보내 줌 */
+  async login(provider: Provider, socialToken: string, opts: { guestId?: string; name?: string } = {}) {
+    const p = await this.verify(provider, socialToken);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = this.expiry();
     const { user, created } = await this.accounts.signIn({
-      provider: 'kakao',
-      providerUserId: p.kakaoId,
-      nickname: p.nickname,
+      provider,
+      providerUserId: p.providerUserId,
+      nickname: p.nickname ?? opts.name ?? null,
       email: p.email,
       tokenHash: hash(token),
       expiresAt,
-      guestId,
+      guestId: opts.guestId,
     });
     return { token, expiresAt: expiresAt.toISOString(), isNewUser: created, user };
   }
@@ -49,13 +60,25 @@ export class AuthService {
   /** 회원 탈퇴. 카카오 연결 끊기에 실패해도 우리 데이터는 반드시 지움 */
   async withdraw(user: User, kakaoAccessToken?: string): Promise<{ kakaoUnlinked: boolean }> {
     await this.accounts.removeUser(user.id);
-    if (!kakaoAccessToken) return { kakaoUnlinked: false };
+    const { kakao } = this.logins;
+    if (user.provider !== 'kakao' || !kakaoAccessToken || !kakao) return { kakaoUnlinked: false };
     try {
-      return { kakaoUnlinked: await this.kakao.unlink(kakaoAccessToken, user.providerUserId) };
+      return { kakaoUnlinked: await kakao.unlink(kakaoAccessToken, user.providerUserId) };
     } catch (e) {
       console.warn('[kakao] 연결 끊기 실패:', (e as Error).message);
       return { kakaoUnlinked: false };
     }
+  }
+
+  private async verify(provider: Provider, socialToken: string): Promise<IdTokenProfile> {
+    if (provider === 'kakao') {
+      if (!this.logins.kakao) throw new LoginUnavailableError('카카오');
+      const { kakaoId, ...rest } = await this.logins.kakao.verify(socialToken);
+      return { providerUserId: kakaoId, ...rest };
+    }
+    const client = this.logins[provider];
+    if (!client) throw new LoginUnavailableError(PROVIDER_LABEL[provider]);
+    return client.verify(socialToken);
   }
 
   private expiry() {

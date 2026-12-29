@@ -33,10 +33,10 @@ export class SearchUnavailableError extends Error {
   }
 }
 
-/** 카카오 로그인 설정(KAKAO_APP_ID)이 없을 때 → 503 */
+/** 그 로그인의 설정(KAKAO_APP_ID 등)이 없을 때 → 503 */
 export class LoginUnavailableError extends Error {
-  constructor(message = '지금은 카카오 로그인을 할 수 없어요. 잠시 후 다시 시도해 주세요.') {
-    super(message);
+  constructor(label: string) {
+    super(`지금은 ${label} 로그인을 할 수 없어요. 잠시 후 다시 시도해 주세요.`);
     this.name = 'LoginUnavailableError';
   }
 }

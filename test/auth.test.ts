@@ -180,7 +180,7 @@ describe('AuthService 토큰', () => {
   it('저장소에는 토큰 원문이 아니라 해시만 감', async () => {
     const accounts = new InMemoryAccountRepository();
     const signIn = vi.spyOn(accounts, 'signIn');
-    const { token } = await new AuthService(accounts, fakeLogin()).loginWithKakao('kakao-1');
+    const { token } = await new AuthService(accounts, { kakao: fakeLogin() }).login('kakao', 'kakao-1');
     expect(signIn.mock.calls[0]![0].tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(signIn.mock.calls[0])).not.toContain(token);
   });
@@ -188,9 +188,9 @@ describe('AuthService 토큰', () => {
   it(`${SESSION_DAYS}일 안 쓰면 만료, 계속 쓰면 연장`, async () => {
     const day = 24 * 60 * 60 * 1000;
     let now = 0;
-    const auth = new AuthService(new InMemoryAccountRepository(), fakeLogin(), () => now);
-    const a = await auth.loginWithKakao('kakao-1');
-    const b = await auth.loginWithKakao('kakao-1');
+    const auth = new AuthService(new InMemoryAccountRepository(), { kakao: fakeLogin() }, () => now);
+    const a = await auth.login('kakao', 'kakao-1');
+    const b = await auth.login('kakao', 'kakao-1');
     now = 20 * day;
     expect(await auth.authenticate(a.token)).not.toBeNull(); // 여기서 50일째까지 연장
     now = 40 * day;

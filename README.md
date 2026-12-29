@@ -49,13 +49,15 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 ## 3. API (v0.2 — 디자인 흐름: 검색 → 담기 → 최적 경로)
 
 **누구인지 알려주는 방법**
-- **회원:** 카카오 로그인으로 받은 우리 서버 토큰을 `Authorization: Bearer 토큰` 헤더로 보내요.
+- **회원:** 로그인(카카오·Google·Apple)으로 받은 우리 서버 토큰을 `Authorization: Bearer 토큰` 헤더로 보내요.
 - **로그인 전 (개발용):** 앱이 만든 임시 ID를 `X-User-Id` 헤더로 보내요 (영문·숫자·`-`·`_` 8~64자). `NODE_ENV=production`이면 안 통하고 401이에요.
 - 둘 다 보내면 토큰만 봐요. 토큰이 틀리거나 만료되면 401 `INVALID_TOKEN`.
 
 | 메서드 | 주소 | 화면 | 하는 일 |
 |---|---|---|---|
-| POST | `/api/auth/kakao` | 로그인 | 카카오 토큰 → 우리 서버 토큰 |
+| POST | `/api/auth/kakao` | 로그인 `카카오로 시작하기` | 카카오 액세스 토큰 → 우리 서버 토큰 |
+| POST | `/api/auth/google` | 로그인 `Google로 계속하기` | Google ID 토큰 → 우리 서버 토큰 |
+| POST | `/api/auth/apple` | 로그인 `Apple로 시작하기` | Apple ID 토큰 → 우리 서버 토큰 |
 | POST | `/api/auth/logout` | 마이페이지 로그아웃 | 이 기기만 로그아웃 |
 | GET | `/api/me` | 마이페이지 | 이름·이메일·로그인 방식 |
 | DELETE | `/api/me` | 회원 탈퇴 | 모든 데이터 삭제 |
@@ -93,7 +95,21 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - `nickname`, `email`은 사용자가 동의했을 때만 있어요.
 - 서버에는 `KAKAO_APP_ID`(앱 ID 숫자)가 필요해요. **다른 앱에서 받은 토큰을 거르는 데 써요.**
 
-**회원 탈퇴 `DELETE /api/me`**: 본문에 `{ "kakaoAccessToken": "..." }`를 같이 보내면 카카오 연결도 끊어요. 응답 `{ "deleted": true, "kakaoUnlinked": true }`. 연결 끊기에 실패해도 우리 데이터는 지워져요.
+### Google · Apple 로그인 `POST /api/auth/google`, `POST /api/auth/apple`
+
+```json
+{ "idToken": "Google 이 앱에 준 ID 토큰", "guestId": "(선택)" }
+```
+```json
+{ "identityToken": "Apple 이 앱에 준 identityToken", "name": "보라 (첫 로그인 때만)", "guestId": "(선택)" }
+```
+- 응답은 카카오 로그인과 같아요. `user.provider`만 `google`, `apple`로 달라요.
+- **Google 은 액세스 토큰이 아니라 ID 토큰**을 보내요. 서버의 `GOOGLE_CLIENT_IDS`에 그 토큰의 `aud`가 있어야 해요.
+- **Apple 은 이름을 첫 로그인 때 앱에만 줘요.** 그때 `name`으로 같이 보내지 않으면 다시 받을 수 없어요. 서버의 `APPLE_CLIENT_IDS`에는 iOS 앱의 Bundle ID 를 넣어요.
+- 같은 사람이라도 로그인 방법이 다르면 서로 다른 회원이에요. 이메일이 같아도 합치지 않아요.
+- 아직 안 한 것: Apple 회원이 탈퇴할 때 Apple 쪽 연결 끊기 (#38, 개발자 계정의 키가 필요), `nonce` 확인.
+
+**회원 탈퇴 `DELETE /api/me`**: 카카오 회원은 본문에 `{ "kakaoAccessToken": "..." }`를 같이 보내면 카카오 연결도 끊어요. 응답 `{ "deleted": true, "kakaoUnlinked": true }`. 연결 끊기에 실패해도 우리 데이터는 지워져요.
 
 **새 테이블을 만들 때:** `user_id`가 있으면 `src/auth/postgresAccountRepository.ts`의 `USER_DATA_TABLES`에도 넣어요. 빠뜨리면 DB 테스트가 실패해서 알려줘요.
 
@@ -239,8 +255,8 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | USER_ID_REQUIRED | 400 | (개발 모드) 토큰도 없고 `X-User-Id`도 없거나 형식이 틀림 |
 | LOGIN_REQUIRED | 401 | 로그인해야 하는 기능 |
 | INVALID_TOKEN | 401 | 우리 서버 토큰이 틀리거나 만료됨 → 다시 로그인 |
-| INVALID_KAKAO_TOKEN | 401 | 카카오 토큰이 틀리거나, 만료됐거나, 다른 앱의 것 |
-| LOGIN_UNAVAILABLE | 503 | 카카오 장애이거나 서버에 `KAKAO_APP_ID`가 없음 |
+| INVALID_KAKAO_TOKEN, INVALID_GOOGLE_TOKEN, INVALID_APPLE_TOKEN | 401 | 그 회사의 토큰이 틀리거나, 만료됐거나, 다른 앱의 것 |
+| LOGIN_UNAVAILABLE | 503 | 그 회사에 확인할 수 없거나, 서버에 설정(`KAKAO_APP_ID`, `GOOGLE_CLIENT_IDS`, `APPLE_CLIENT_IDS`)이 없음 |
 | REGION_NOT_FOUND / PLACE_NOT_FOUND | 404 | 지역·장소를 못 찾음 (카카오 장소는 30분 안에 검색한 것만 상세·담기 가능) |
 | CART_FULL / CART_EMPTY / CART_CHANGED | 409 | 장바구니 5개 초과 / 비어 있음 / 순서 목록이 담긴 것과 다름 |
 | DRAFT_NOT_FOUND | 404 | 저장하려는 최적 경로 결과가 없거나 1시간이 지남 |
@@ -290,7 +306,7 @@ src/routes/                   주소별 요청 검증 (places, cart, courses, co
 src/places/placeSearch.ts     장소 검색·상세 (우리 DB + 카카오)
 src/places/placeView.ts       화면에 내려주는 장소 모양
 src/cart/                     장바구니 (메모리 / PostgreSQL)
-src/auth/                     회원·로그인 상태·카카오 로그인
+src/auth/                     회원·로그인 상태·카카오/Google/Apple 로그인
 src/taste/                    취향 조사 (메모리 / PostgreSQL)
 src/saved/                    저장한 코스 (메모리 / PostgreSQL)
 src/course/optimizeRoute.ts   방문 순서 최적화
@@ -305,8 +321,8 @@ src/time.ts, src/geo.ts       시간·거리 계산
 
 - [x] 장소 검색·상세, 장바구니, 경로 최적화 (v0.2)
 - [x] 코스 저장·조회·삭제
-- [x] 카카오 로그인·회원 탈퇴, 취향 조사 저장
-- [ ] 애플 로그인 (iOS 심사 4.8, 유료 개발자 계정 필요)
+- [x] 카카오·Google·Apple 로그인, 회원 탈퇴, 취향 조사 저장
+- [ ] Google·Apple 로그인을 실제 계정으로 확인 (클라이언트 ID·애플 유료 개발자 계정 필요), Apple 탈퇴 때 연결 끊기
 - [ ] 실제 장소 데이터 넣기 (직접 확인한 가격·영업시간·사진)
 - [x] 이동 시간을 카카오 길찾기(도보·자동차)로 (실패 시 추정)
 - [ ] 자정을 넘기는 일정 지원하기
