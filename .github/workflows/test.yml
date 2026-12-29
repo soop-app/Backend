@@ -1,0 +1,44 @@
+name: 테스트
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: soop
+          POSTGRES_PASSWORD: soop # 테스트할 때만 잠깐 쓰는 DB
+          POSTGRES_DB: soop_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U soop -d soop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://soop:soop@localhost:5432/soop_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 타입 검사
+        run: npm run typecheck
+      - name: DB 준비
+        run: npm run db:setup
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+      - name: 테스트
+        run: npm test
