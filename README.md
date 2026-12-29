@@ -42,6 +42,10 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 `region=` 뒤의 이상한 글자는 "성수동"을 주소용으로 바꾼 거예요. 브라우저 주소창에서는 `region=성수동`으로 그냥 써도 돼요.
 
+### 브라우저로 눌러 보기 (테스트 페이지)
+
+서버를 켜고 <http://localhost:3000/test>를 열면 검색 → 담기 → 최적 경로를 버튼으로 확인할 수 있어요. 개발용이라 `NODE_ENV=production`이면 열리지 않아요.
+
 ## 3. API (v0.2 — 디자인 흐름: 검색 → 담기 → 최적 경로)
 
 로그인 전까지는 앱이 처음 켜질 때 만든 **임시 사용자 ID**를 `X-User-Id` 헤더로 보내요 (영문·숫자·`-`·`_` 8~64자).
@@ -175,7 +179,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 - 응답에 **영업시간이나 가격 정보가 없어요.** 그래서 예산과 시간으로 거르려면 우리 DB(`places`, `place_hours`)에 직접 넣어야 해요.
 - **대량으로 수집해서 저장하면 안 돼요.** 차단될 수 있어요. 카카오 결과는 요청이 올 때만 쓰고 저장하지 않아요.
-- **도보 경로 API**(2026-07-21 신규)는 [공식 문서](https://developers.kakao.com/docs/ko/kakaomap/rest-api)의 요청·응답 형식에 맞췄어요. 실제 키로는 아직 확인 전이니 `npm run test:kakao`(또는 `test-kakao.bat`) 결과의 [3]번에서 "(실제 길찾기)"가 나오는지 확인하세요.
+- **도보 경로 API**(2026-07-21 신규)는 [공식 문서](https://developers.kakao.com/docs/ko/kakaomap/rest-api)의 요청·응답 형식에 맞췄어요. 2026-12-29에 실제 키로 도보·자동차 모두 확인했어요. 다시 확인하려면 `npm run test:kakao`(또는 `test-kakao.bat`) 결과의 [3]번에서 "(실제 길찾기)"가 나오는지 보세요.
 - **상업적으로 쓸 경우**, 예를 들어 광고 수익을 붙이면 카카오모빌리티 길찾기는 무료 쿼터 안에서도 미리 제휴가 필요해요.
 
 ## 6. 테스트
@@ -198,6 +202,7 @@ db/schema.sql                 장소 테이블 구조
 scripts/dbSetup.ts            테이블 생성 + 예시 데이터
 src/server.ts                 실행 진입점
 src/app.ts                    Express 앱 (요청 제한, 에러 처리)
+dev/test.html                 개발용 테스트 페이지 (/test)
 src/routes/                   주소별 요청 검증 (places, cart, courses, common)
 src/places/placeSearch.ts     장소 검색·상세 (우리 DB + 카카오)
 src/places/placeView.ts       화면에 내려주는 장소 모양

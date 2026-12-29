@@ -34,7 +34,7 @@ export const PARKING_MINUTES = 5;
  *   ※ 자동차 길찾기는 상업적으로 쓰면 무료 범위 안이라도 사전 제휴가 필요해요.
  * 요청 값 이름이 서로 다릅니다: 도보는 start_x·start_y·end_x·end_y, 자동차는 origin·destination("경도,위도").
  * 도보 문서: https://developers.kakao.com/docs/ko/kakaomap/rest-api
- * 실제 키로 되는지는 `npm run test:kakao` 로 확인하세요.
+ * 실제 키 확인: 2026-12-29 (다시 확인하려면 `npm run test:kakao`)
  */
 export class KakaoTravelTimes implements TravelTimes {
   private readonly cache = new Map<string, { leg: Leg; expiresAt: number }>();

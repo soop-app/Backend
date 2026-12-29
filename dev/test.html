@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>백엔드 테스트 페이지</title>
+<style>
+  :root { --ink:#20252b; --sub:#5d6772; --line:#d9dee3; --bg:#f3f5f6; --card:#fff; --main:#0b6b57; --soft:#e2f1ec; --bad:#b3261e; --badbg:#fdecea; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.55 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 20px; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; }
+  h1 { font-size:18px; margin:0; } h2 { font-size:16px; margin:0 0 12px; } h3 { font-size:15px; margin:0; overflow-wrap:anywhere; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; max-width:1200px; margin:16px auto; padding:0 16px; align-items:start; }
+  .col { display:grid; gap:16px; min-width:0; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; min-width:0; }
+  form { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-bottom:12px; }
+  label { display:grid; gap:3px; font-size:13px; color:var(--sub); flex:1 1 120px; min-width:0; }
+  input, select, button { font:inherit; padding:8px 10px; border:1px solid #aeb7bf; border-radius:7px; background:#fff; color:var(--ink); min-width:0; width:100%; }
+  button { width:auto; cursor:pointer; white-space:nowrap; } button:hover:not(:disabled) { background:var(--soft); }
+  button.main { background:var(--main); border-color:var(--main); color:#fff; font-weight:700; } button.main:hover:not(:disabled) { background:#08513f; }
+  button:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:3px solid #7cc4b1; outline-offset:1px; }
+  .list { list-style:none; margin:0; padding:0; }
+  .list > li { border-top:1px solid var(--line); padding:12px 0; }
+  .row { display:flex; gap:10px; justify-content:space-between; align-items:start; } .row > div:first-child { min-width:0; }
+  .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .acts button { padding:4px 10px; font-size:14px; }
+  .sub { color:var(--sub); font-size:14px; overflow-wrap:anywhere; }
+  .err { color:var(--bad); background:var(--badbg); border-radius:7px; padding:9px 12px; margin:0 0 12px; }
+  .note { background:#fff6dc; border-radius:7px; padding:9px 12px; margin:8px 0; font-size:14px; }
+  .move { font-size:14px; color:var(--main); font-weight:700; }
+  .sum { background:var(--soft); border-radius:7px; padding:10px 12px; margin-bottom:4px; }
+  a { color:var(--main); }
+  #log { font:13px/1.6 Consolas,monospace; list-style:none; padding:0; margin:0; max-height:220px; overflow:auto; }
+  pre { font:12px/1.5 Consolas,monospace; background:#f3f5f6; padding:10px; border-radius:7px; max-height:360px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+  [hidden] { display:none !important; }
+  @media (max-width:820px) { main { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<header><h1>백엔드 테스트 페이지</h1><span id="health" class="sub" role="status">서버 확인 중…</span></header>
+<main>
+  <section>
+    <h2>1. 장소 검색</h2>
+    <form id="searchForm">
+      <label>지역<input name="region" value="잠실" required maxlength="30"></label>
+      <label>종류<select name="categories"><option value="">전체</option><option value="restaurant">식당</option><option value="cafe">카페</option><option value="exhibition">전시</option><option value="movie">영화</option><option value="activity">체험</option></select></label>
+      <label>검색어 (선택)<input name="q" placeholder="파스타" maxlength="50"></label>
+      <button class="main">검색</button>
+    </form>
+    <p id="searchErr" class="err" role="alert" hidden></p>
+    <div id="results"><p class="sub">지역을 넣고 검색을 눌러 보세요.</p></div>
+  </section>
+  <div class="col">
+    <section>
+      <h2>2. 내 코스 <span id="count" class="sub"></span></h2>
+      <p id="cartErr" class="err" role="alert" hidden></p>
+      <div id="cart"></div>
+    </section>
+    <section>
+      <h2>3. 최적 경로</h2>
+      <form id="routeForm">
+        <label>출발 위치<input name="start" value="잠실역" required maxlength="50"></label>
+        <label>이동<select name="transport"><option value="walk">도보</option><option value="car">자동차</option></select></label>
+        <label>날짜<input type="date" name="date" required></label>
+        <label>시작<input type="time" name="startTime" value="13:00" required></label>
+        <label>끝 (선택)<input type="time" name="endTime" value="19:00"></label>
+        <label>2인 최대 예산 (선택)<input type="number" name="budgetMax" min="0" step="1000" placeholder="80000"></label>
+        <button class="main">최적 경로 만들기</button>
+      </form>
+      <p id="routeErr" class="err" role="alert" hidden></p>
+      <div id="route"></div>
+    </section>
+    <section>
+      <h2>방금 부른 API</h2>
+      <ol id="log"></ol>
+      <details><summary>마지막 응답 원본(JSON) 보기</summary><pre id="raw">아직 없음</pre></details>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+/** 글자는 모두 textContent 로 넣음 (가게 이름에 태그가 있어도 실행되지 않게) */
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter((k) => k !== null && k !== undefined && k !== ''));
+  return n;
+}
+const link = (url, text) => /^https?:\/\//.test(url || '') ? el('a', { href: url, target: '_blank', rel: 'noopener' }, text) : null;
+const won = (n) => n === null ? '가격 미확인' : n.toLocaleString('ko-KR') + '원';
+const showErr = (id, e) => { $(id).hidden = !e; $(id).textContent = e ? e.message : ''; };
+
+let userId;
+try { userId = localStorage.getItem('testUserId'); } catch {}
+if (!userId) {
+  userId = 'test-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  try { localStorage.setItem('testUserId', userId); } catch {}
+}
+
+async function api(method, path, body) {
+  let res, data;
+  const t = performance.now();
+  try {
+    res = await fetch(path, { method, headers: { 'X-User-Id': userId, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+    data = await res.json();
+  } catch {
+    throw new Error('서버에 연결하지 못했어요. run 창이 켜져 있는지 확인해 주세요.');
+  }
+  $('log').prepend(el('li', {}, `${res.status} ${method} ${decodeURIComponent(path)} (${Math.round(performance.now() - t)}ms)`));
+  $('raw').textContent = JSON.stringify(data, null, 2);
+  if (!res.ok) {
+    const e = data.error || {};
+    throw new Error([e.message, ...(e.details || []).map((d) => d.message)].filter(Boolean).join(' ') + ` (${e.code || res.status})`);
+  }
+  return data;
+}
+
+let places = [], cart = { items: [], count: 0, max: 5 };
+
+function drawResults(r) {
+  const inCart = new Set(cart.items.map((i) => i.placeId));
+  if (!places.length) { $('results').replaceChildren(el('p', { className: 'sub' }, '조건에 맞는 장소가 없어요. 종류나 검색어를 바꿔 보세요.')); return; }
+  $('results').replaceChildren(
+    el('p', { className: 'sub' }, `${places.length}곳`),
+    ...(r?.warnings || []).map((w) => el('p', { className: 'note' }, w)),
+    el('ul', { className: 'list' }, ...places.map((p) => {
+      const has = inCart.has(p.id), full = cart.count >= cart.max;
+      const b = el('button', { type: 'button', disabled: has || full }, has ? '담았어요' : full ? '5개 꽉 참' : '+ 담기');
+      b.onclick = () => change(b, 'POST', '/api/cart/items', { placeId: p.id });
+      return el('li', { className: 'row' },
+        el('div', {}, el('h3', {}, p.name),
+          el('div', { className: 'sub' }, [p.categoryLabel, p.subCategory, won(p.pricePerPerson), p.nearestStation && `${p.nearestStation.name} 도보 ${p.nearestStation.walkMinutes}분`].filter(Boolean).join(' · ')),
+          el('div', { className: 'sub' }, p.address, ' ', link(p.mapUrl, '카카오맵'))), b);
+    })));
+}
+let lastSearch = null;
+
+function drawCart() {
+  $('count').textContent = `${cart.count}/${cart.max}`;
+  if (!cart.items.length) $('cart').replaceChildren(el('p', { className: 'sub' }, '아직 담은 장소가 없어요. 검색 결과에서 담아 보세요.'));
+  else {
+    const ids = cart.items.map((i) => i.placeId);
+    const swap = (a, b) => { const x = [...ids]; [x[a], x[b]] = [x[b], x[a]]; return { placeIds: x }; };
+    $('cart').replaceChildren(
+      el('ol', { className: 'list' }, ...cart.items.map((i, n) => {
+        const url = '/api/cart/items/' + encodeURIComponent(i.placeId);
+        const btn = (text, label, off, ...req) => { const b = el('button', { type: 'button', disabled: off }, text); b.setAttribute('aria-label', `${i.place.name} ${label}`); b.onclick = () => change(b, ...req); return b; };
+        return el('li', {}, el('h3', {}, `${i.order}. ${i.place.name}`),
+          el('div', { className: 'sub' }, `${i.place.categoryLabel} · ${won(i.place.pricePerPerson)}${i.pinned ? ' · 필수 고정됨' : ''}`),
+          el('div', { className: 'acts' },
+            btn('▲', '위로', n === 0, 'PUT', '/api/cart/order', n > 0 ? swap(n, n - 1) : null),
+            btn('▼', '아래로', n === ids.length - 1, 'PUT', '/api/cart/order', n < ids.length - 1 ? swap(n, n + 1) : null),
+            btn(i.pinned ? '고정 풀기' : '필수로 고정', '고정 바꾸기', false, 'PATCH', url, { pinned: !i.pinned }),
+            btn('빼기', '빼기', false, 'DELETE', url)));
+      })),
+      el('div', { className: 'sum' }, cart.unknownPriceCount === cart.count ? '2인 비용을 알 수 없어요' : `2인 ${won(cart.costForTwo)}`, cart.unknownPriceCount ? ` (가격 미확인 ${cart.unknownPriceCount}곳 제외)` : ''));
+  }
+  if (lastSearch) drawResults(lastSearch);
+}
+
+async function change(button, method, path, body) {
+  button.disabled = true;
+  try { cart = await api(method, path, body); showErr('cartErr'); $('route').replaceChildren(); }
+  catch (e) { showErr('cartErr', e); }
+  drawCart();
+}
+
+async function submit(form, errId, work) {
+  const b = form.querySelector('button.main'), text = b.textContent;
+  b.disabled = true; b.textContent = '불러오는 중…'; showErr(errId);
+  try { await work(new FormData(form)); } catch (e) { showErr(errId, e); }
+  b.disabled = false; b.textContent = text;
+}
+
+$('searchForm').onsubmit = (ev) => {
+  ev.preventDefault();
+  submit(ev.target, 'searchErr', async (f) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of f) if (v.trim()) q.set(k, v.trim());
+    lastSearch = await api('GET', '/api/places/search?' + q);
+    places = lastSearch.places;
+    drawResults(lastSearch);
+  });
+};
+
+$('routeForm').onsubmit = (ev) => {
+  ev.preventDefault();
+  $('route').replaceChildren();
+  submit(ev.target, 'routeErr', async (f) => {
+    const body = { date: f.get('date'), startTime: f.get('startTime'), start: { name: f.get('start') }, transport: f.get('transport') };
+    if (f.get('endTime')) body.endTime = f.get('endTime');
+    if (f.get('budgetMax')) body.budgetMax = Number(f.get('budgetMax'));
+    const r = await api('POST', '/api/courses/optimize', body), s = r.summary;
+    const way = r.transport === 'walk' ? '도보' : '자동차';
+    $('route').replaceChildren(
+      el('div', { className: 'sum' }, el('strong', {}, `${s.startAt} ~ ${s.endAt}`), ` · ${s.placeCount}곳 · 이동 ${s.travelMinutes}분`, el('br'),
+        s.unknownPriceCount === s.placeCount ? '2인 비용을 알 수 없어요' : `2인 ${won(s.costForTwo)}`, s.unknownPriceCount ? ` (가격 미확인 ${s.unknownPriceCount}곳 제외)` : '', s.budgetLeft !== null && s.unknownPriceCount < s.placeCount ? ` · ${s.budgetLeft < 0 ? '예산 초과 ' + won(-s.budgetLeft) : '남은 예산 ' + won(s.budgetLeft)}` : ''),
+      el('ol', { className: 'list' }, el('li', {}, `${r.start.departAt} ${r.start.name} 출발`), ...r.stops.map((p) => {
+        const t = p.travelFromPrevious;
+        return el('li', {}, el('div', { className: 'move' }, `${way} ${t.minutes}분, ${t.distanceMeters}m (${t.estimated ? '추정치' : '실제 길찾기'})`),
+          el('h3', {}, `${p.order}. ${p.name}`),
+          el('div', { className: 'sub' }, `${p.startAt} ~ ${p.leaveAt}${p.waitMinutes ? ` · ${p.waitMinutes}분 대기` : ''}${p.pinned ? ' · 필수' : ''} `, link(p.directionsUrl, '길찾기 열기')));
+      })),
+      ...r.dropped.map((d) => el('p', { className: 'note' }, `빠진 장소: ${d.name}. ${d.reason}`)),
+      ...r.warnings.map((w) => el('p', { className: 'note' }, w)));
+  });
+};
+
+const d = new Date(); d.setDate(d.getDate() + 1);
+$('routeForm').date.value = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+(async () => {
+  try {
+    const h = await api('GET', '/health');
+    $('health').textContent = h.kakao ? '서버 켜짐 · 카카오 연결됨' : '서버 켜짐 · 카카오 키 없음 (성수·홍대 예시 장소만 검색돼요)';
+    cart = await api('GET', '/api/cart');
+  } catch (e) { $('health').textContent = e.message; }
+  drawCart();
+})();
+</script>
+</body>
+</html>
