@@ -13,9 +13,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:setup": "tsx scripts/dbSetup.ts",
-    "test:kakao": "tsx scripts/kakaoTest.ts"
+    "test:kakao": "tsx scripts/kakaoTest.ts",
+    "db:import": "tsx scripts/importPlaces.ts"
   },
   "dependencies": {
+    "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.3",

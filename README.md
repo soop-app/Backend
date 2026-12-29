@@ -131,6 +131,9 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 응답의 장소 하나: `id, source(db/kakao), name, category, categoryLabel, subCategory(예: 소품샵), description, imageUrl(null이면 기본 이미지), address, lat, lng, nearestStation{name, walkMinutes}, pricePerPerson, priceVerified, isIndoor, stayMinutes, hoursOnDate{open, close, breaks[{start, end}]}, openStatus(open/closed/unknown), matchPercent, mapUrl, inCart`
 
+- `hoursOnDate.breaks`는 브레이크 타임이에요. 데이트 시간 중에 쉬는 시간이 끼어 있어도, 쉬기 전이나 후에 `stayMinutes`만큼 머물 수 있으면 `openStatus`는 `open`이에요.
+- 최적 경로는 브레이크 타임에 걸리지 않게 짜요. 필요하면 다시 열 때까지 기다려요 (`waitMinutes`).
+
 ### 출발 위치 검색 `GET /api/locations/search?q=성수역 3번 출구`
 
 ```json
@@ -282,7 +285,24 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - **도보 경로 API**(2026-07-21 신규)는 [공식 문서](https://developers.kakao.com/docs/ko/kakaomap/rest-api)의 요청·응답 형식에 맞췄어요. 2026-12-29에 실제 키로 도보·자동차 모두 확인했어요. 다시 확인하려면 `npm run test:kakao`(또는 `test-kakao.bat`) 결과의 [3]번에서 "(실제 길찾기)"가 나오는지 보세요.
 - **상업적으로 쓸 경우**, 예를 들어 광고 수익을 붙이면 카카오모빌리티 길찾기는 무료 쿼터 안에서도 미리 제휴가 필요해요.
 
-## 6. 테스트
+## 6. 실제 장소 넣기
+
+1. 팀원들이 `data/places-template.xlsx`에 장소를 적어요 (구글 시트에 올려서 같이 적어도 돼요). 적는 방법은 두 번째 탭에 있어요.
+2. "장소 입력" 탭을 CSV로 저장해요.
+3. 먼저 검사하고(DB 없이도 돼요), 문제가 없으면 넣어요.
+
+```powershell
+npm run db:import -- 장소.csv --check   # 검사만
+npm run db:setup                         # 예전 DB 라면 한 번 다시 실행 (새 칸·지역 목록 추가)
+npm run db:import -- 장소.csv           # DB 에 넣기
+```
+
+- 틀린 칸이 하나라도 있으면 아무것도 넣지 않고, 몇 행의 어느 칸인지 모두 알려줘요.
+- 이미 있는 장소는 갱신해요. 카카오 장소 번호가 같거나, 번호가 없으면 지역과 이름이 같은 곳을 같은 장소로 봐요.
+- 태그는 `src/places/tags.ts`의 고정 목록만, 지역은 `regions` 테이블에 있는 것만 써요.
+- 카카오 결과를 베껴서 채우지 말고 직접 확인한 값만 적어요.
+
+## 7. 테스트
 
 ```powershell
 npm test          # 실제 DB 테스트는 아래 변수가 없으면 건너뜀
@@ -295,7 +315,7 @@ npm run typecheck
 $env:TEST_DATABASE_URL="postgres://postgres:비밀번호@localhost:5432/date_app"; npm test
 ```
 
-## 7. 폴더 구조
+## 8. 폴더 구조
 
 ```
 db/schema.sql                 장소 테이블 구조
@@ -315,16 +335,18 @@ src/course/courseService.ts   완성된 코스 응답 만들기
 src/recommend/recommendCourse.ts  (보류) 자동 추천
 src/kakao/kakaoLocalClient.ts 카카오 장소 검색
 src/places/                   장소 저장소 (메모리 / PostgreSQL), 예시 데이터
+src/import/, scripts/importPlaces.ts  장소 시트(CSV) → DB
 src/time.ts, src/geo.ts       시간·거리 계산
 ```
 
-## 8. 다음 단계
+## 9. 다음 단계
 
 - [x] 장소 검색·상세, 장바구니, 경로 최적화 (v0.2)
 - [x] 코스 저장·조회·삭제
 - [x] 카카오·Google·Apple 로그인, 회원 탈퇴, 취향 조사 저장
 - [ ] Google·Apple 로그인을 실제 계정으로 확인 (클라이언트 ID·애플 유료 개발자 계정 필요), Apple 탈퇴 때 연결 끊기
-- [ ] 실제 장소 데이터 넣기 (직접 확인한 가격·영업시간·사진)
+- [x] 지역 목록, 브레이크 타임, 장소 입력 양식·한 번에 넣기
+- [ ] 실제 장소 조사해서 넣기 (직접 확인한 가격·영업시간·사진)
 - [x] 이동 시간을 카카오 길찾기(도보·자동차)로 (실패 시 추정)
 - [ ] 자정을 넘기는 일정 지원하기
 - [ ] (2차) 연인 연결, 만족도 피드백, 공동 코스
