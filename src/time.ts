@@ -40,8 +40,26 @@ export function dayOfWeek(date: string): number | null {
  * 그 요일의 [from, to] 동안 계속 영업 중인지 확인합니다. (from, to 는 자정부터의 분)
  * - close <= open 이면 다음 날 새벽까지 영업으로 봅니다. (00:00~00:00 은 24시간)
  * - 전날 밤부터 이어지는 영업(예: 금 18:00~02:00 → 토 00:00~02:00)도 고려합니다.
+ * - 브레이크 타임이 있으면 하루가 여러 줄이고, [from, to] 가 그중 한 줄 안에 모두 들어가야 합니다.
  */
 export function isOpenDuring(hours: OpeningHours[], day: number, from: number, to: number): boolean {
+  return intervalsOn(hours, day).some(([start, end]) => start <= from && to <= end);
+}
+
+/**
+ * 데이트 시간 [from, to] 에 갈 만한 곳인지 확인합니다.
+ * - 문 여는 시각~닫는 시각 안에 데이트 시간이 들어가야 함
+ * - 중간의 브레이크 타임은 괜찮지만, 쉬기 전이나 후에 stay 분은 머물 수 있어야 함
+ */
+export function canVisitDuring(hours: OpeningHours[], day: number, from: number, to: number, stay: number): boolean {
+  if (isOpenDuring(hours, day, from, to)) return true;
+  const today = intervalsOn(hours.filter((h) => h.day === day), day);
+  const covered = Math.min(...today.map(([s]) => s)) <= from && to <= Math.max(...today.map(([, e]) => e));
+  return covered && today.some(([s, e]) => Math.min(e, to) - Math.max(s, from) >= stay);
+}
+
+/** 그 요일에 문을 여는 시간대들 (자정부터의 분) */
+function intervalsOn(hours: OpeningHours[], day: number): Array<[number, number]> {
   const intervals: Array<[number, number]> = [];
 
   for (const h of hours) {
@@ -58,5 +76,5 @@ export function isOpenDuring(hours: OpeningHours[], day: number, from: number, t
     }
   }
 
-  return intervals.some(([start, end]) => start <= from && to <= end);
+  return intervals;
 }

@@ -37,7 +37,7 @@ const SELECT_PLACES = `
              'open', to_char(h.open_time, 'HH24:MI'),
              'close', CASE WHEN h.close_time = '24:00' THEN '24:00'
                            ELSE to_char(h.close_time, 'HH24:MI') END
-           )) FILTER (WHERE h.place_id IS NOT NULL),
+           ) ORDER BY h.day_of_week, h.open_time) FILTER (WHERE h.place_id IS NOT NULL),
            '[]'
          ) AS hours
   FROM places p

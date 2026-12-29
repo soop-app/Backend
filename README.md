@@ -128,7 +128,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | tags | `조용함,감성` | 취향 태그 → `matchPercent` 계산 (취향 조사 전 임시) |
 | transport | `walk` / `car` | 검색 반경 (도보 1.5km, 차 5km) |
 
-응답의 장소 하나: `id, source(db/kakao), name, category, categoryLabel, subCategory(예: 소품샵), description, imageUrl(null이면 기본 이미지), address, lat, lng, nearestStation{name, walkMinutes}, pricePerPerson, priceVerified, isIndoor, stayMinutes, hoursOnDate{open, close}, openStatus(open/closed/unknown), matchPercent, mapUrl, inCart`
+응답의 장소 하나: `id, source(db/kakao), name, category, categoryLabel, subCategory(예: 소품샵), description, imageUrl(null이면 기본 이미지), address, lat, lng, nearestStation{name, walkMinutes}, pricePerPerson, priceVerified, isIndoor, stayMinutes, hoursOnDate{open, close, breaks[{start, end}]}, openStatus(open/closed/unknown), matchPercent, mapUrl, inCart`
 
 ### 출발 위치 검색 `GET /api/locations/search?q=성수역 3번 출구`
 

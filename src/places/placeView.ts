@@ -1,6 +1,6 @@
 import { estimateTravel } from '../geo.js';
 import type { KakaoPlace } from '../kakao/kakaoLocalClient.js';
-import { isOpenDuring } from '../time.js';
+import { canVisitDuring } from '../time.js';
 import {
   CATEGORY_LABEL,
   DEFAULT_STAY_MINUTES,
@@ -33,7 +33,7 @@ export interface PlaceView {
   isIndoor: boolean | null; // 모르면 null
   stayMinutes: number; // 보통 머무는 시간(분)
   /** 선택한 날짜의 영업시간. 쉬는 날이면 null, 모르면 undefined 대신 hoursVerified=false */
-  hoursOnDate: { open: string; close: string } | null;
+  hoursOnDate: HoursOnDate | null;
   hoursVerified: boolean;
   /** 선택한 날짜(와 시간대)에 영업 중인지: open / closed / unknown */
   openStatus: 'open' | 'closed' | 'unknown';
@@ -42,6 +42,13 @@ export interface PlaceView {
   tags: string[];
   mapUrl: string; // 카카오맵에서 보기
   inCart: boolean;
+}
+
+/** 하루 영업시간. breaks 는 중간에 쉬는 시간 (없으면 빈 목록) */
+export interface HoursOnDate {
+  open: string;
+  close: string;
+  breaks: Array<{ start: string; end: string }>;
 }
 
 export interface ViewContext {
@@ -75,15 +82,20 @@ export function matchPercent(placeTags: string[], tasteTags: string[]): number |
   return Math.round((hit / tasteTags.length) * 100);
 }
 
-/** 그 요일의 영업시간 한 줄 (쉬는 날이면 null) */
-function hoursOn(hours: OpeningHours[], day: number): { open: string; close: string } | null {
-  const h = hours.find((x) => x.day === day);
-  return h ? { open: h.open, close: h.close } : null;
+/** 그 요일의 영업시간 (쉬는 날이면 null) */
+function hoursOn(hours: OpeningHours[], day: number): HoursOnDate | null {
+  const today = hours.filter((h) => h.day === day).sort((a, b) => a.open.localeCompare(b.open));
+  if (today.length === 0) return null;
+  return {
+    open: today[0]!.open,
+    close: today.at(-1)!.close,
+    breaks: today.slice(1).map((h, i) => ({ start: today[i]!.close, end: h.open })),
+  };
 }
 
-function openStatusFor(hours: OpeningHours[], ctx: ViewContext): 'open' | 'closed' | 'unknown' {
+function openStatusFor({ hours, stayMinutes }: Place, ctx: ViewContext): 'open' | 'closed' | 'unknown' {
   if (ctx.day === undefined) return 'unknown';
-  if (ctx.window) return isOpenDuring(hours, ctx.day, ctx.window.start, ctx.window.end) ? 'open' : 'closed';
+  if (ctx.window) return canVisitDuring(hours, ctx.day, ctx.window.start, ctx.window.end, stayMinutes) ? 'open' : 'closed';
   return hoursOn(hours, ctx.day) ? 'open' : 'closed';
 }
 
@@ -107,7 +119,7 @@ export function viewFromPlace(p: Place, ctx: ViewContext): PlaceView {
     stayMinutes: p.stayMinutes,
     hoursOnDate: ctx.day === undefined ? null : hoursOn(p.hours, ctx.day),
     hoursVerified: true,
-    openStatus: openStatusFor(p.hours, ctx),
+    openStatus: openStatusFor(p, ctx),
     matchPercent: matchPercent(p.tags, ctx.tasteTags),
     tags: p.tags,
     mapUrl: p.kakaoPlaceId ? `https://place.map.kakao.com/${p.kakaoPlaceId}` : kakaoMapUrl(p.name, p),

@@ -16,7 +16,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 
 export type Transport = 'walk' | 'car';
 
-/** 영업시간 한 줄. day: 0=일 ... 6=토, open/close: "HH:mm" */
+/** 영업시간 한 줄. day: 0=일 ... 6=토, open/close: "HH:mm". 브레이크 타임이 있으면 같은 요일이 두 줄 이상 */
 export interface OpeningHours {
   day: number;
   open: string;

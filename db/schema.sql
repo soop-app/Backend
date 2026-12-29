@@ -38,7 +38,7 @@ ALTER TABLE places ADD CONSTRAINT places_category_check
 
 CREATE INDEX IF NOT EXISTS idx_places_region_active ON places (region) WHERE is_active;
 
--- 영업시간: 요일마다 한 줄. day_of_week 0=일요일 ... 6=토요일
+-- 영업시간: 요일마다 한 줄, 브레이크 타임이 있으면 나눠서 여러 줄 (예: 11:30~15:00, 17:00~21:30). day_of_week 0=일요일 ... 6=토요일
 -- close_time <= open_time 이면 "다음 날 새벽까지 영업"으로 해석합니다. (예: 18:00 ~ 02:00)
 -- 그날 쉬면 줄을 넣지 않습니다.
 CREATE TABLE IF NOT EXISTS place_hours (
@@ -46,8 +46,12 @@ CREATE TABLE IF NOT EXISTS place_hours (
   day_of_week  SMALLINT NOT NULL CHECK (day_of_week BETWEEN 0 AND 6),
   open_time    TIME NOT NULL,
   close_time   TIME NOT NULL,
-  PRIMARY KEY (place_id, day_of_week)
+  PRIMARY KEY (place_id, day_of_week, open_time)
 );
+
+-- v0.8: 하루에 여러 줄을 넣을 수 있게 (예전 DB 는 요일마다 한 줄만 가능했음. 있던 영업시간은 그대로)
+ALTER TABLE place_hours DROP CONSTRAINT IF EXISTS place_hours_pkey;
+ALTER TABLE place_hours ADD PRIMARY KEY (place_id, day_of_week, open_time);
 
 -- v0.2: 장바구니 ("내 코스"에 담은 장소, 최대 5개)
 -- user_id 는 로그인 전까지 앱이 만든 임시 ID, 로그인 후에는 실제 계정 ID 를 넣습니다.
