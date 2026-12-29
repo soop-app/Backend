@@ -60,6 +60,8 @@
       <h2>3. 최적 경로</h2>
       <form id="routeForm">
         <label>출발 위치<input name="start" value="잠실역" required maxlength="50"></label>
+        <button type="button" id="findStart">위치 찾기</button>
+        <label id="startPick" hidden>검색 결과에서 고르기<select name="startPick"></select></label>
         <label>이동<select name="transport"><option value="walk">도보</option><option value="car">자동차</option></select></label>
         <label>날짜<input type="date" name="date" required></label>
         <label>시작<input type="time" name="startTime" value="13:00" required></label>
@@ -196,7 +198,7 @@ $('routeForm').onsubmit = (ev) => {
   ev.preventDefault();
   $('route').replaceChildren(); showSave(null);
   submit(ev.target, 'routeErr', async (f) => {
-    const body = { date: f.get('date'), startTime: f.get('startTime'), start: { name: f.get('start') }, transport: f.get('transport') };
+    const body = { date: f.get('date'), startTime: f.get('startTime'), start: startChoices[f.get('startPick')] || { name: f.get('start') }, transport: f.get('transport') };
     if (f.get('endTime')) body.endTime = f.get('endTime');
     if (f.get('budgetMax')) body.budgetMax = Number(f.get('budgetMax'));
     const r = await api('POST', '/api/courses/optimize', body), s = r.summary;
@@ -215,6 +217,20 @@ $('routeForm').onsubmit = (ev) => {
     showSave(r.draftId);
   });
 };
+
+let startChoices = [];
+$('findStart').onclick = async (ev) => {
+  const b = ev.target; b.disabled = true;
+  try {
+    const { locations } = await api('GET', '/api/locations/search?' + new URLSearchParams({ q: $('routeForm').start.value }));
+    if (!locations.length) throw new Error('찾은 위치가 없어요. 다른 이름으로 찾아보세요.');
+    startChoices = locations.map(({ name, lat, lng }) => ({ name, lat, lng }));
+    $('routeForm').startPick.replaceChildren(...locations.map((l, i) => el('option', { value: i }, `${l.name} (${l.address})`)));
+    $('startPick').hidden = false; showErr('routeErr');
+  } catch (e) { showErr('routeErr', e); }
+  b.disabled = false;
+};
+$('routeForm').start.oninput = () => { startChoices = []; $('startPick').hidden = true; };
 
 let draftId = null;
 const showSave = (id) => { draftId = id; $('saveForm').hidden = !id; $('saveMsg').hidden = true; };

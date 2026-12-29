@@ -101,8 +101,8 @@ export class KakaoLocalClient {
   }
 
   /** 키워드로 장소 검색 (예: "성수", "○○카페") */
-  async searchKeyword(query: string, near?: NearbyOptions): Promise<KakaoPlace[]> {
-    const params = new URLSearchParams({ query, size: String(near?.size ?? 5) });
+  async searchKeyword(query: string, near?: NearbyOptions, size = near?.size ?? 5): Promise<KakaoPlace[]> {
+    const params = new URLSearchParams({ query, size: String(size) });
     if (near) this.addNearby(params, near);
     return this.request('keyword', params);
   }

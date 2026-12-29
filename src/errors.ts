@@ -25,6 +25,14 @@ export class CourseNotFoundError extends Error {
   }
 }
 
+/** 카카오 검색을 쓸 수 없을 때 (키 없음·사용량 초과·연결 실패) → 503 */
+export class SearchUnavailableError extends Error {
+  constructor(message = '지금은 위치 검색을 할 수 없어요. 잠시 후 다시 시도해 주세요.') {
+    super(message);
+    this.name = 'SearchUnavailableError';
+  }
+}
+
 /** 요청은 맞지만 지금 상태로는 할 수 없을 때 (예: 장바구니가 꽉 참) → 409 */
 export class ConflictError extends Error {
   constructor(

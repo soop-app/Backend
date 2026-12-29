@@ -4,11 +4,12 @@ import { InMemoryCartRepository, type CartRepository } from './cart/cartReposito
 import { CartService } from './cart/cartService.js';
 import { cors } from './cors.js';
 import { CourseService } from './course/courseService.js';
-import { ConflictError, CourseNotFoundError, PlaceNotFoundError, RegionNotFoundError } from './errors.js';
+import { ConflictError, CourseNotFoundError, PlaceNotFoundError, RegionNotFoundError, SearchUnavailableError } from './errors.js';
 import type { PlaceRepository } from './places/placeRepository.js';
 import { PlaceSearchService, type KakaoPlaces } from './places/placeSearch.js';
 import { cartRouter } from './routes/cart.js';
 import { coursesRouter } from './routes/courses.js';
+import { locationsRouter } from './routes/locations.js';
 import { placesRouter } from './routes/places.js';
 import type { TravelTimes } from './routing/travelTimes.js';
 import { InMemorySavedCourseRepository, type SavedCourseRepository } from './saved/savedCourseRepository.js';
@@ -56,6 +57,7 @@ export function createApp(opts: AppOptions) {
     }),
   );
   app.use('/api/places', placesRouter({ places: opts.places, search, cart }));
+  app.use('/api/locations', locationsRouter(opts.kakao));
   app.use('/api/cart', cartRouter(cart));
   app.use('/api/courses', coursesRouter({ places: opts.places, kakao: opts.kakao, course, saved }));
 
@@ -75,6 +77,10 @@ export function createApp(opts: AppOptions) {
     }
     if (err instanceof CourseNotFoundError) {
       res.status(404).json({ error: { code: err.code, message: err.message } });
+      return;
+    }
+    if (err instanceof SearchUnavailableError) {
+      res.status(503).json({ error: { code: 'SEARCH_UNAVAILABLE', message: err.message } });
       return;
     }
     if (err instanceof ConflictError) {

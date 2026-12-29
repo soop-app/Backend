@@ -55,6 +55,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 |---|---|---|---|
 | GET | `/api/places/search` | 홈 → 검색 결과 | 장소 검색 (필터·정렬) |
 | GET | `/api/places/:id` | 장소 상세 | 장소 하나 (`db:1`, `kakao:12345`) |
+| GET | `/api/locations/search?q=` | 내 코스 `출발 위치` | 출발 위치 후보 최대 10곳 |
 | GET | `/api/cart` | 내 코스 | 담은 장소 목록·합계 |
 | POST | `/api/cart/items` | 검색 결과 `+ 담기` | `{ "placeId": "db:1" }` |
 | DELETE | `/api/cart/items/:placeId` | 내 코스 휴지통 | 빼기 |
@@ -85,6 +86,14 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | transport | `walk` / `car` | 검색 반경 (도보 1.5km, 차 5km) |
 
 응답의 장소 하나: `id, source(db/kakao), name, category, categoryLabel, subCategory(예: 소품샵), description, imageUrl(null이면 기본 이미지), address, lat, lng, nearestStation{name, walkMinutes}, pricePerPerson, priceVerified, isIndoor, stayMinutes, hoursOnDate{open, close}, openStatus(open/closed/unknown), matchPercent, mapUrl, inCart`
+
+### 출발 위치 검색 `GET /api/locations/search?q=성수역 3번 출구`
+
+```json
+{ "locations": [ { "name": "성수역 2호선", "address": "서울 성동구 ...", "lat": 37.5446, "lng": 127.0557 } ] }
+```
+- 사용자가 고른 항목의 `name`, `lat`, `lng`를 그대로 `start`로 보내면 돼요 (`address`는 빼고).
+- 결과가 없으면 빈 배열. 카카오 키가 없거나 카카오가 안 되면 503 `SEARCH_UNAVAILABLE`.
 
 ### 장바구니 응답 `GET /api/cart` (담기·빼기·고정·순서·설정 응답도 같은 모양)
 
@@ -189,6 +198,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | SAVED_FULL | 409 | 저장한 코스가 100개 |
 | START_REQUIRED | 409 | 출발 위치를 요청에도 코스 설정에도 안 정함 |
 | COURSE_NOT_POSSIBLE | 409 | 필수 장소를 시간 안에 넣을 수 없거나, 갈 수 있는 장소가 한 곳도 없음 |
+| SEARCH_UNAVAILABLE | 503 | 카카오 검색을 쓸 수 없음 (출발 위치 검색) |
 | TOO_MANY_REQUESTS | 429 | IP 하나가 1분에 60번 넘게 요청 |
 
 ## 4. 아직 정하지 않은 것 (팀 협의)
