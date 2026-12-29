@@ -4,13 +4,15 @@ import { InMemoryCartRepository, type CartRepository } from './cart/cartReposito
 import { CartService } from './cart/cartService.js';
 import { cors } from './cors.js';
 import { CourseService } from './course/courseService.js';
-import { ConflictError, PlaceNotFoundError, RegionNotFoundError } from './errors.js';
+import { ConflictError, CourseNotFoundError, PlaceNotFoundError, RegionNotFoundError } from './errors.js';
 import type { PlaceRepository } from './places/placeRepository.js';
 import { PlaceSearchService, type KakaoPlaces } from './places/placeSearch.js';
 import { cartRouter } from './routes/cart.js';
 import { coursesRouter } from './routes/courses.js';
 import { placesRouter } from './routes/places.js';
 import type { TravelTimes } from './routing/travelTimes.js';
+import { InMemorySavedCourseRepository, type SavedCourseRepository } from './saved/savedCourseRepository.js';
+import { SavedCourseService } from './saved/savedCourseService.js';
 
 export interface AppOptions {
   places: PlaceRepository;
@@ -18,6 +20,8 @@ export interface AppOptions {
   kakao: KakaoPlaces | null;
   /** 없으면 메모리 장바구니 (서버를 끄면 사라짐) */
   carts?: CartRepository;
+  /** 없으면 메모리에 저장 (서버를 끄면 사라짐) */
+  savedCourses?: SavedCourseRepository;
   /** 이동 시간 계산기 (없으면 직선거리 추정) */
   travel?: TravelTimes;
   /** 1분에 IP 하나당 허용할 API 요청 수 (카카오 쿼터 보호) */
@@ -30,6 +34,7 @@ export function createApp(opts: AppOptions) {
   const search = new PlaceSearchService(opts.places, opts.kakao);
   const cart = new CartService(opts.carts ?? new InMemoryCartRepository(), opts.places, search);
   const course = new CourseService(cart, opts.places, opts.kakao, opts.travel);
+  const saved = new SavedCourseService(opts.savedCourses ?? new InMemorySavedCourseRepository());
 
   const app = express();
   app.disable('x-powered-by'); // 서버 종류를 굳이 알리지 않음
@@ -52,7 +57,7 @@ export function createApp(opts: AppOptions) {
   );
   app.use('/api/places', placesRouter({ places: opts.places, search, cart }));
   app.use('/api/cart', cartRouter(cart));
-  app.use('/api/courses', coursesRouter({ places: opts.places, kakao: opts.kakao, course }));
+  app.use('/api/courses', coursesRouter({ places: opts.places, kakao: opts.kakao, course, saved }));
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: '없는 주소예요.' } });
@@ -66,6 +71,10 @@ export function createApp(opts: AppOptions) {
     }
     if (err instanceof PlaceNotFoundError) {
       res.status(404).json({ error: { code: 'PLACE_NOT_FOUND', message: err.message } });
+      return;
+    }
+    if (err instanceof CourseNotFoundError) {
+      res.status(404).json({ error: { code: err.code, message: err.message } });
       return;
     }
     if (err instanceof ConflictError) {

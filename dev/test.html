@@ -69,6 +69,16 @@
       </form>
       <p id="routeErr" class="err" role="alert" hidden></p>
       <div id="route"></div>
+      <form id="saveForm" hidden>
+        <label>코스 이름 (선택)<input name="title" maxlength="40" placeholder="봄날의 성수 데이트"></label>
+        <button class="main">코스 저장하기</button>
+      </form>
+      <p id="saveMsg" class="sum" role="status" hidden></p>
+    </section>
+    <section>
+      <h2>4. 저장한 데이트 코스 <span id="savedCount" class="sub"></span></h2>
+      <p id="savedErr" class="err" role="alert" hidden></p>
+      <div id="saved"></div>
     </section>
     <section>
       <h2>방금 부른 API</h2>
@@ -159,7 +169,7 @@ function drawCart() {
 
 async function change(button, method, path, body) {
   button.disabled = true;
-  try { cart = await api(method, path, body); showErr('cartErr'); $('route').replaceChildren(); }
+  try { cart = await api(method, path, body); showErr('cartErr'); $('route').replaceChildren(); showSave(null); }
   catch (e) { showErr('cartErr', e); }
   drawCart();
 }
@@ -184,7 +194,7 @@ $('searchForm').onsubmit = (ev) => {
 
 $('routeForm').onsubmit = (ev) => {
   ev.preventDefault();
-  $('route').replaceChildren();
+  $('route').replaceChildren(); showSave(null);
   submit(ev.target, 'routeErr', async (f) => {
     const body = { date: f.get('date'), startTime: f.get('startTime'), start: { name: f.get('start') }, transport: f.get('transport') };
     if (f.get('endTime')) body.endTime = f.get('endTime');
@@ -202,6 +212,40 @@ $('routeForm').onsubmit = (ev) => {
       })),
       ...r.dropped.map((d) => el('p', { className: 'note' }, `빠진 장소: ${d.name}. ${d.reason}`)),
       ...r.warnings.map((w) => el('p', { className: 'note' }, w)));
+    showSave(r.draftId);
+  });
+};
+
+let draftId = null;
+const showSave = (id) => { draftId = id; $('saveForm').hidden = !id; $('saveMsg').hidden = true; };
+
+async function loadSaved() {
+  const r = await api('GET', '/api/courses');
+  $('savedCount').textContent = `${r.total}개`;
+  if (!r.courses.length) { $('saved').replaceChildren(el('p', { className: 'sub' }, '아직 저장한 코스가 없어요.')); return; }
+  $('saved').replaceChildren(el('ul', { className: 'list' }, ...r.courses.map((c) => {
+    const view = el('button', { type: 'button' }, '보기'), del = el('button', { type: 'button' }, '삭제'), box = el('div');
+    const run = async (b, work) => { b.disabled = true; try { await work(); showErr('savedErr'); } catch (e) { showErr('savedErr', e); } b.disabled = false; };
+    view.onclick = () => run(view, async () => {
+      if (box.childNodes.length) { box.replaceChildren(); view.textContent = '보기'; return; }
+      const { course } = await api('GET', '/api/courses/' + c.id);
+      box.replaceChildren(el('ol', {}, ...course.stops.map((p) => el('li', {}, `${p.startAt} ~ ${p.leaveAt} ${p.name}`))));
+      view.textContent = '접기';
+    });
+    del.onclick = () => { if (confirm(`'${c.title}' 코스를 삭제할까요?`)) run(del, async () => { await api('DELETE', '/api/courses/' + c.id); await loadSaved(); }); };
+    return el('li', {}, el('div', { className: 'sub' }, c.date), el('h3', {}, c.title),
+      el('div', { className: 'sub' }, [c.region, `장소 ${c.placeCount}곳`, `${c.startAt} ~ ${c.endAt}`].filter(Boolean).join(' · ')),
+      el('div', { className: 'acts' }, view, del), box);
+  })));
+}
+
+$('saveForm').onsubmit = (ev) => {
+  ev.preventDefault();
+  submit(ev.target, 'routeErr', async (f) => {
+    const title = f.get('title').trim();
+    const c = await api('POST', '/api/courses', { draftId, ...(title && { title }) });
+    $('saveMsg').hidden = false; $('saveMsg').textContent = `'${c.title}'(으)로 저장했어요.`;
+    await loadSaved();
   });
 };
 
@@ -212,6 +256,7 @@ $('routeForm').date.value = [d.getFullYear(), String(d.getMonth() + 1).padStart(
     const h = await api('GET', '/health');
     $('health').textContent = h.kakao ? '서버 켜짐 · 카카오 연결됨' : '서버 켜짐 · 카카오 키 없음 (성수·홍대 예시 장소만 검색돼요)';
     cart = await api('GET', '/api/cart');
+    await loadSaved();
   } catch (e) { $('health').textContent = e.message; }
   drawCart();
 })();

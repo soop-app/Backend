@@ -103,3 +103,44 @@ describe.skipIf(!url)('PostgresCartRepository (실제 DB)', async () => {
     expect(await repo.getSettings(user)).toEqual({ ...s, start: null, budgetMin: null });
   });
 });
+
+describe.skipIf(!url)('PostgresSavedCourseRepository (실제 DB)', async () => {
+  const { PostgresSavedCourseRepository } = await import('../src/saved/postgresSavedCourseRepository.js');
+  const pool = new pg.Pool({ connectionString: url });
+  const repo = new PostgresSavedCourseRepository(pool);
+  const user = `pgsaved-${Date.now()}`;
+  afterAll(async () => {
+    await pool.query('DELETE FROM saved_courses WHERE user_id LIKE $1', [`${user}%`]);
+    await pool.end();
+  });
+  const course = (n: number, draftId: string = crypto.randomUUID()) => ({
+    id: crypto.randomUUID(),
+    draftId,
+    title: `코스 ${n}`,
+    region: n % 2 ? '성수동' : null,
+    course: { date: '2026-11-14', stops: [{ name: "따옴표 ' \" 😀" }] } as never,
+    savedAt: new Date(Date.UTC(2026, 0, n)).toISOString(),
+  });
+
+  it('저장 → 목록(최근순) → 상세 → 삭제, 본인 것만', async () => {
+    const [a, b] = [course(1), course(2)];
+    expect(await repo.save(user, a)).toEqual({ saved: a, created: true });
+    await repo.save(user, b);
+    expect(await repo.list(user, 10)).toEqual({ total: 2, courses: [b, a] });
+    expect(await repo.list(user, 1)).toEqual({ total: 2, courses: [b] });
+    expect(await repo.find(user, a.id)).toEqual(a);
+    expect(await repo.findByDraft(user, a.draftId)).toEqual(a);
+    expect(await repo.find(`${user}-other`, a.id)).toBeNull();
+    expect(await repo.remove(`${user}-other`, a.id)).toBe(false);
+    expect(await repo.remove(user, a.id)).toBe(true);
+    expect(await repo.find(user, a.id)).toBeNull();
+  });
+
+  it('같은 결과를 동시에 5번 저장해도 하나만', async () => {
+    const u = `${user}-race`;
+    const draftId = crypto.randomUUID();
+    const rs = await Promise.all([1, 2, 3, 4, 5].map((n) => repo.save(u, course(n, draftId))));
+    expect(rs.filter((r) => r !== 'full' && r.created)).toHaveLength(1);
+    expect((await repo.list(u, 10)).total).toBe(1);
+  });
+});

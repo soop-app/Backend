@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { CourseService } from '../course/courseService.js';
+import { CourseNotFoundError } from '../errors.js';
 import { recommendCourse, type RecommendDeps } from '../recommend/recommendCourse.js';
+import { SAVED_MAX } from '../saved/savedCourseRepository.js';
+import type { SavedCourseService } from '../saved/savedCourseService.js';
 import { dayOfWeek, parseHHmm } from '../time.js';
 import { dateStr, hhmm, parseOr400, requireUserId, toKorean } from './common.js';
 
@@ -106,7 +109,40 @@ export const courseRequestSchema = z
     path: ['endTime'],
   });
 
-export function coursesRouter(deps: RecommendDeps & { course: CourseService }): Router {
+/** POST /api/courses 본문 규칙 (코스 저장하기) */
+const saveRequestSchema = z
+  .object({
+    draftId: z.uuid({ error: 'draftId가 올바르지 않아요. 최적 경로 응답의 draftId를 그대로 보내 주세요' }),
+    title: z
+      .string({ error: 'title은 글자로 보내 주세요' })
+      .trim()
+      .min(1, { error: '코스 이름이 비어 있어요' })
+      .max(40, { error: '코스 이름은 40글자까지만 돼요' })
+      .optional(),
+    region: z
+      .string({ error: 'region은 글자로 보내 주세요 (예: "성수동")' })
+      .trim()
+      .min(1, { error: 'region이 비어 있어요' })
+      .max(30, { error: 'region은 30글자까지만 돼요' })
+      .optional(),
+  })
+  .strict();
+
+const listQuerySchema = z
+  .object({
+    limit: z.coerce
+      .number({ error: 'limit은 숫자여야 해요' })
+      .int({ error: 'limit은 소수점 없는 숫자여야 해요' })
+      .min(1, { error: 'limit은 1 이상이어야 해요' })
+      .max(SAVED_MAX, { error: `limit은 ${SAVED_MAX}까지만 돼요` })
+      .optional()
+      .default(SAVED_MAX),
+  })
+  .strict();
+
+const isUuid = (v: string) => z.uuid().safeParse(v).success;
+
+export function coursesRouter(deps: RecommendDeps & { course: CourseService; saved: SavedCourseService }): Router {
   const router = Router();
 
   /** 내 코스(장바구니) → 최적 경로 만들기. X-User-Id 헤더 필요 */
@@ -115,19 +151,55 @@ export function coursesRouter(deps: RecommendDeps & { course: CourseService }): 
     if (!userId) return;
     const b = parseOr400(optimizeRequestSchema, req.body, res);
     if (!b) return;
-    res.json(
-      await deps.course.optimize({
-        userId,
-        date: b.date,
-        day: dayOfWeek(b.date)!,
-        startMinutes: parseHHmm(b.startTime)!,
-        endMinutes: b.endTime === undefined ? undefined : parseHHmm(b.endTime)!,
-        start: b.start,
-        transport: b.transport,
-        budgetMin: b.budgetMin,
-        budgetMax: b.budgetMax,
-      }),
-    );
+    const result = await deps.course.optimize({
+      userId,
+      date: b.date,
+      day: dayOfWeek(b.date)!,
+      startMinutes: parseHHmm(b.startTime)!,
+      endMinutes: b.endTime === undefined ? undefined : parseHHmm(b.endTime)!,
+      start: b.start,
+      transport: b.transport,
+      budgetMin: b.budgetMin,
+      budgetMax: b.budgetMax,
+    });
+    // draftId: '코스 저장하기'를 누를 때 이 값만 보내면 방금 본 코스가 그대로 저장됨
+    res.json({ draftId: deps.saved.keepDraft(userId, result), ...result });
+  });
+
+  /** 코스 저장하기. 새로 저장하면 201, 이미 저장한 코스면 200 */
+  router.post('/', async (req, res) => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const b = parseOr400(saveRequestSchema, req.body, res);
+    if (!b) return;
+    const r = await deps.saved.save(userId, { draftId: b.draftId, title: b.title, region: b.region });
+    res.status(r.created ? 201 : 200).json(r.course);
+  });
+
+  /** 저장한 코스 목록 (최근순). 홈의 '최근 저장한 코스'는 limit=1 */
+  router.get('/', async (req, res) => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const q = parseOr400(listQuerySchema, req.query, res);
+    if (!q) return;
+    res.json(await deps.saved.list(userId, q.limit));
+  });
+
+  /** 저장한 코스 상세 (본인 것만) */
+  router.get('/:id', async (req, res) => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    if (!isUuid(req.params.id)) throw new CourseNotFoundError();
+    res.json(await deps.saved.get(userId, req.params.id));
+  });
+
+  /** 저장한 코스 삭제 (본인 것만) */
+  router.delete('/:id', async (req, res) => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    if (!isUuid(req.params.id)) throw new CourseNotFoundError();
+    await deps.saved.remove(userId, req.params.id);
+    res.json({ deleted: true, id: req.params.id });
   });
 
   /** (보류) 조건만으로 코스를 자동 추천 — 기획상 '고급 AI 코스 생성' 단계에서 다시 사용 */

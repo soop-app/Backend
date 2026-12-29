@@ -14,6 +14,17 @@ export class PlaceNotFoundError extends Error {
   }
 }
 
+/** 저장한 코스(또는 저장하려는 결과)를 찾을 수 없을 때 → 404 */
+export class CourseNotFoundError extends Error {
+  constructor(
+    message = '저장한 코스를 찾을 수 없어요.',
+    readonly code = 'COURSE_NOT_FOUND',
+  ) {
+    super(message);
+    this.name = 'CourseNotFoundError';
+  }
+}
+
 /** 요청은 맞지만 지금 상태로는 할 수 없을 때 (예: 장바구니가 꽉 참) → 409 */
 export class ConflictError extends Error {
   constructor(

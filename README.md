@@ -44,7 +44,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 ### 브라우저로 눌러 보기 (테스트 페이지)
 
-서버를 켜고 <http://localhost:3000/test>를 열면 검색 → 담기 → 최적 경로를 버튼으로 확인할 수 있어요. 개발용이라 `NODE_ENV=production`이면 열리지 않아요.
+서버를 켜고 <http://localhost:3000/test>를 열면 검색 → 담기 → 최적 경로 → 저장을 버튼으로 확인할 수 있어요. 개발용이라 `NODE_ENV=production`이면 열리지 않아요.
 
 ## 3. API (v0.2 — 디자인 흐름: 검색 → 담기 → 최적 경로)
 
@@ -63,6 +63,10 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | PUT | `/api/cart/settings` | 내 코스 `코스 설정` | 출발 위치·이동 수단·예산 저장 (아래) |
 | GET | `/api/cart/route-input` | (경로 최적화용) | 계산에 필요한 값만 한 번에 (아래) |
 | POST | `/api/courses/optimize` | `최적 경로 만들기` → 완성된 코스 | 방문 순서·시간·비용 계산 |
+| POST | `/api/courses` | 완성된 코스 `코스 저장하기` | 방금 본 최적 경로 저장 |
+| GET | `/api/courses` | 마이페이지 저장한 코스, 홈 최근 저장한 코스 | 목록 (최근순, 홈은 `?limit=1`) |
+| GET | `/api/courses/:id` | 저장한 코스 | 상세 |
+| DELETE | `/api/courses/:id` | 저장한 코스 | 삭제 |
 | POST | `/api/courses/recommend` | (보류) | 조건만으로 자동 추천 — 기획상 '고급 AI 코스 생성' 때 다시 사용 |
 
 ### 장소 검색 `GET /api/places/search`
@@ -154,7 +158,21 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - 순서 정하는 규칙: ① 필수 고정 장소는 반드시 포함 → ② 가능한 많은 장소 포함 → ③ 이동+대기 시간이 가장 짧게 → ④ 같으면 사용자가 정한 순서에 가깝게
 - **이동 시간은 카카오 길찾기**로 구해요: 도보는 카카오맵 도보 경로 조회, 자동차는 카카오모빌리티 길찾기(+주차 5분). 추정치로 순서를 정한 뒤 그 순서의 구간만 길찾기로 확인하고 다시 계산해요 (호출 수 절약). 길찾기가 실패하면 그 구간만 직선거리 추정으로 대신하고 `travelFromPrevious.estimated: true`로 알려줘요.
 - 문 열기 전에 도착하면 기다렸다가 시작해요 (`waitMinutes`). 영업 안 하거나 시간 안에 못 넣는 장소는 `dropped`에 이유와 함께 나와요.
-- 응답: `start`, `stops[]`(순서, 도착·시작·출발 시각, 머무는 시간, 1인 비용, 이전 위치에서의 이동, 지도·길찾기 링크), `dropped[]`, `summary`(총 소요·이동·대기 시간, 1인/2인 비용, 남은 예산), `warnings[]`
+- 응답: `draftId`(저장할 때 사용), `start`, `stops[]`(순서, 도착·시작·출발 시각, 머무는 시간, 1인 비용, 이전 위치에서의 이동, 지도·길찾기 링크), `dropped[]`, `summary`(총 소요·이동·대기 시간, 1인/2인 비용, 남은 예산), `warnings[]`
+
+### 코스 저장 `POST /api/courses`
+
+```json
+{ "draftId": "최적 경로 응답의 draftId", "title": "봄날의 성수 데이트", "region": "성수동" }
+```
+- `title`(40자까지), `region`(30자까지)은 선택. 안 보내면 첫 장소 주소의 구 이름으로 정해요 (예: "성동구 데이트").
+- 코스 내용은 보내지 않아요. 서버가 계산한 결과를 **그대로** 저장해서, 화면에서 본 것과 같고 앱에서 바꿀 수도 없어요.
+- 새로 저장하면 201, 같은 `draftId`를 또 보내면 새로 만들지 않고 200으로 같은 코스를 줘요.
+- `draftId`는 1시간 동안 쓸 수 있고, 서버를 다시 켜면 사라져요. 그때는 404 `DRAFT_NOT_FOUND` → 최적 경로를 다시 만들어요.
+- 한 사람이 최대 100개.
+
+목록 응답: `{ "total": 2, "courses": [ { id, title, region, date, startAt, endAt, transport, placeCount, placeNames[], costForTwo, unknownPriceCount, savedAt } ] }`
+상세 응답: 목록의 한 칸 + `course`(저장한 순간의 최적 경로 결과, `draftId` 제외). 삭제 응답: `{ "deleted": true, "id": "..." }`
 
 ### 에러
 
@@ -165,6 +183,9 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | USER_ID_REQUIRED | 400 | `X-User-Id` 헤더가 없거나 형식이 틀림 |
 | REGION_NOT_FOUND / PLACE_NOT_FOUND | 404 | 지역·장소를 못 찾음 (카카오 장소는 30분 안에 검색한 것만 상세·담기 가능) |
 | CART_FULL / CART_EMPTY / CART_CHANGED | 409 | 장바구니 5개 초과 / 비어 있음 / 순서 목록이 담긴 것과 다름 |
+| DRAFT_NOT_FOUND | 404 | 저장하려는 최적 경로 결과가 없거나 1시간이 지남 |
+| COURSE_NOT_FOUND | 404 | 저장한 코스가 없음 (남의 코스 포함) |
+| SAVED_FULL | 409 | 저장한 코스가 100개 |
 | COURSE_NOT_POSSIBLE | 409 | 필수 장소를 시간 안에 넣을 수 없거나, 갈 수 있는 장소가 한 곳도 없음 |
 | TOO_MANY_REQUESTS | 429 | IP 하나가 1분에 60번 넘게 요청 |
 
@@ -185,7 +206,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 ## 6. 테스트
 
 ```powershell
-npm test          # 98개 중 실제 DB 테스트 7개는 아래 변수가 없으면 건너뜀
+npm test          # 실제 DB 테스트 10개는 아래 변수가 없으면 건너뜀
 npm run typecheck
 ```
 
@@ -207,6 +228,7 @@ src/routes/                   주소별 요청 검증 (places, cart, courses, co
 src/places/placeSearch.ts     장소 검색·상세 (우리 DB + 카카오)
 src/places/placeView.ts       화면에 내려주는 장소 모양
 src/cart/                     장바구니 (메모리 / PostgreSQL)
+src/saved/                    저장한 코스 (메모리 / PostgreSQL)
 src/course/optimizeRoute.ts   방문 순서 최적화
 src/course/courseService.ts   완성된 코스 응답 만들기
 src/recommend/recommendCourse.ts  (보류) 자동 추천
@@ -218,7 +240,7 @@ src/time.ts, src/geo.ts       시간·거리 계산
 ## 8. 다음 단계
 
 - [x] 장소 검색·상세, 장바구니, 경로 최적화 (v0.2)
-- [ ] 코스 저장·조회·삭제
+- [x] 코스 저장·조회·삭제
 - [ ] 카카오 로그인 → 애플 로그인 (iOS 심사 4.8) → 취향 조사 5문항·마이페이지
 - [ ] 실제 장소 데이터 넣기 (직접 확인한 가격·영업시간·사진)
 - [x] 이동 시간을 카카오 길찾기(도보·자동차)로 (실패 시 추정)

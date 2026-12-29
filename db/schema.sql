@@ -77,3 +77,18 @@ CREATE TABLE IF NOT EXISTS cart_settings (
   CHECK ((start_name IS NULL) = (start_lat IS NULL) AND (start_lat IS NULL) = (start_lng IS NULL)),
   CHECK (budget_min IS NULL OR budget_max IS NULL OR budget_min <= budget_max)
 );
+
+-- v0.4: 저장한 데이트 코스
+-- course 에는 저장한 순간의 최적 경로 결과(장소 순서·시간·비용)를 통째로 넣습니다.
+-- 카카오 장소는 사용자가 직접 저장한 코스에 들어 있는 것만, 화면에 필요한 정보만 남습니다.
+CREATE TABLE IF NOT EXISTS saved_courses (
+  id          UUID PRIMARY KEY,
+  user_id     TEXT NOT NULL,
+  draft_id    UUID NOT NULL,                         -- 같은 결과를 두 번 저장하지 않기 위한 번호
+  title       TEXT NOT NULL,
+  region      TEXT,                                  -- 화면 표시용 (예: 성수동)
+  course      JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, draft_id)
+);
+CREATE INDEX IF NOT EXISTS idx_saved_courses_user_recent ON saved_courses (user_id, created_at DESC);
