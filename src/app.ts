@@ -10,10 +10,12 @@ import { PlaceSearchService, type KakaoPlaces } from './places/placeSearch.js';
 import { cartRouter } from './routes/cart.js';
 import { coursesRouter } from './routes/courses.js';
 import { locationsRouter } from './routes/locations.js';
+import { meRouter } from './routes/me.js';
 import { placesRouter } from './routes/places.js';
 import type { TravelTimes } from './routing/travelTimes.js';
 import { InMemorySavedCourseRepository, type SavedCourseRepository } from './saved/savedCourseRepository.js';
 import { SavedCourseService } from './saved/savedCourseService.js';
+import { InMemoryTasteRepository, type TasteRepository } from './taste/tasteRepository.js';
 
 export interface AppOptions {
   places: PlaceRepository;
@@ -23,6 +25,8 @@ export interface AppOptions {
   carts?: CartRepository;
   /** 없으면 메모리에 저장 (서버를 끄면 사라짐) */
   savedCourses?: SavedCourseRepository;
+  /** 없으면 메모리에 저장 (서버를 끄면 사라짐) */
+  tastes?: TasteRepository;
   /** 이동 시간 계산기 (없으면 직선거리 추정) */
   travel?: TravelTimes;
   /** 1분에 IP 하나당 허용할 API 요청 수 (카카오 쿼터 보호) */
@@ -58,6 +62,7 @@ export function createApp(opts: AppOptions) {
   );
   app.use('/api/places', placesRouter({ places: opts.places, search, cart }));
   app.use('/api/locations', locationsRouter(opts.kakao));
+  app.use('/api/me', meRouter(opts.tastes ?? new InMemoryTasteRepository()));
   app.use('/api/cart', cartRouter(cart));
   app.use('/api/courses', coursesRouter({ places: opts.places, kakao: opts.kakao, course, saved }));
 

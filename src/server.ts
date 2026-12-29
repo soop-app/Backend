@@ -13,21 +13,26 @@ import { SEED_PLACES } from './places/seedData.js';
 import { KakaoTravelTimes } from './routing/travelTimes.js';
 import { PostgresSavedCourseRepository } from './saved/postgresSavedCourseRepository.js';
 import { InMemorySavedCourseRepository, type SavedCourseRepository } from './saved/savedCourseRepository.js';
+import { PostgresTasteRepository } from './taste/postgresTasteRepository.js';
+import { InMemoryTasteRepository, type TasteRepository } from './taste/tasteRepository.js';
 
 let places: PlaceRepository;
 let carts: CartRepository;
 let savedCourses: SavedCourseRepository;
+let tastes: TasteRepository;
 if (config.DATABASE_URL) {
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
   places = new PostgresPlaceRepository(pool);
   carts = new PostgresCartRepository(pool);
   savedCourses = new PostgresSavedCourseRepository(pool);
+  tastes = new PostgresTasteRepository(pool);
   console.log('저장소: PostgreSQL');
 } else {
   places = new InMemoryPlaceRepository(SEED_PLACES);
   carts = new InMemoryCartRepository();
   savedCourses = new InMemorySavedCourseRepository();
-  console.log('저장소: 메모리 (예시 장소, 장바구니·저장한 코스는 서버를 끄면 사라짐). DATABASE_URL 을 넣으면 PostgreSQL 사용');
+  tastes = new InMemoryTasteRepository();
+  console.log('저장소: 메모리 (예시 장소, 장바구니·저장한 코스·취향은 서버를 끄면 사라짐). DATABASE_URL 을 넣으면 PostgreSQL 사용');
 }
 
 const kakao = config.KAKAO_REST_API_KEY ? new KakaoLocalClient(config.KAKAO_REST_API_KEY) : null;
@@ -43,7 +48,7 @@ if (process.env.NODE_ENV !== 'production') {
   const testPage = fileURLToPath(new URL('../dev/test.html', import.meta.url));
   server.get('/test', (_req, res) => res.sendFile(testPage));
 }
-server.use(createApp({ places, kakao, carts, savedCourses, travel, corsOrigins: config.CORS_ORIGINS }));
+server.use(createApp({ places, kakao, carts, savedCourses, tastes, travel, corsOrigins: config.CORS_ORIGINS }));
 server.listen(config.PORT, () => {
   console.log(`서버 실행 중: http://localhost:${config.PORT}`);
   if (process.env.NODE_ENV !== 'production') console.log(`테스트 페이지: http://localhost:${config.PORT}/test`);

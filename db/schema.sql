@@ -92,3 +92,16 @@ CREATE TABLE IF NOT EXISTS saved_courses (
   UNIQUE (user_id, draft_id)
 );
 CREATE INDEX IF NOT EXISTS idx_saved_courses_user_recent ON saved_courses (user_id, created_at DESC);
+
+-- v0.5: 취향 조사 5문항 (사용자마다 1줄). '나중에 하기'면 줄이 없습니다.
+CREATE TABLE IF NOT EXISTS user_tastes (
+  user_id     TEXT PRIMARY KEY,
+  food        TEXT[] NOT NULL DEFAULT '{}'
+              CHECK (food <@ ARRAY['korean', 'western', 'japanese', 'chinese', 'other']),
+  activities  TEXT[] NOT NULL DEFAULT '{}'
+              CHECK (activities <@ ARRAY['food_tour', 'cafe', 'movie', 'exhibition', 'experience', 'walk']),
+  place       TEXT CHECK (place IN ('indoor', 'outdoor', 'any')),
+  mood        TEXT CHECK (mood IN ('quiet', 'active', 'emotional')),
+  walking     TEXT CHECK (walking IN ('less', 'normal', 'more')),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -68,6 +68,8 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | GET | `/api/courses` | 마이페이지 저장한 코스, 홈 최근 저장한 코스 | 목록 (최근순, 홈은 `?limit=1`) |
 | GET | `/api/courses/:id` | 저장한 코스 | 상세 |
 | DELETE | `/api/courses/:id` | 저장한 코스 | 삭제 |
+| GET | `/api/me/taste` | 마이페이지 나의 취향 | 저장한 취향 (없으면 `saved: false`) |
+| PUT | `/api/me/taste` | 취향 조사 마지막, 나의 취향 수정 | 취향 5문항 저장 |
 | POST | `/api/courses/recommend` | (보류) | 조건만으로 자동 추천 — 기획상 '고급 AI 코스 생성' 때 다시 사용 |
 
 ### 장소 검색 `GET /api/places/search`
@@ -184,6 +186,25 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 목록 응답: `{ "total": 2, "courses": [ { id, title, region, date, startAt, endAt, transport, placeCount, placeNames[], costForTwo, unknownPriceCount, savedAt } ] }`
 상세 응답: 목록의 한 칸 + `course`(저장한 순간의 최적 경로 결과, `draftId` 제외). 삭제 응답: `{ "deleted": true, "id": "..." }`
 
+### 취향 `PUT /api/me/taste`
+
+```json
+{ "food": ["korean", "western"], "activities": ["cafe", "exhibition"], "place": "indoor", "mood": "quiet", "walking": "less" }
+```
+
+| 값 | 고르는 수 | 선택지 |
+|---|---|---|
+| food | 여러 개 | `korean` 한식, `western` 양식, `japanese` 일식, `chinese` 중식, `other` 기타 |
+| activities | 여러 개 | `food_tour` 맛집 탐방, `cafe` 카페, `movie` 영화, `exhibition` 전시회, `experience` 체험 활동, `walk` 산책 |
+| place | 하나 | `indoor` 실내, `outdoor` 실외, `any` 상관없음 |
+| mood | 하나 | `quiet` 조용한, `active` 활동적인, `emotional` 감성적인 |
+| walking | 하나 | `less` 적게, `normal` 보통, `more` 많이 |
+
+- 다섯 값을 **매번 모두** 보내요. 안 고른 건 여러 개는 `[]`, 하나는 `null`.
+- "나중에 하기"면 안 보내도 돼요. 그때 조회하면 `saved: false`와 빈 값이 와요.
+- 응답(조회·저장 같음): `saved`, 위 다섯 값, `updatedAt`
+- 아직 추천·일치율에는 쓰지 않아요 (선택지를 장소 태그로 바꾸는 규칙을 정한 뒤 연결).
+
 ### 에러
 
 | 에러 코드 | 상태 | 언제 |
@@ -218,7 +239,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 ## 6. 테스트
 
 ```powershell
-npm test          # 실제 DB 테스트 10개는 아래 변수가 없으면 건너뜀
+npm test          # 실제 DB 테스트 12개는 아래 변수가 없으면 건너뜀
 npm run typecheck
 ```
 
@@ -240,6 +261,7 @@ src/routes/                   주소별 요청 검증 (places, cart, courses, co
 src/places/placeSearch.ts     장소 검색·상세 (우리 DB + 카카오)
 src/places/placeView.ts       화면에 내려주는 장소 모양
 src/cart/                     장바구니 (메모리 / PostgreSQL)
+src/taste/                    취향 조사 (메모리 / PostgreSQL)
 src/saved/                    저장한 코스 (메모리 / PostgreSQL)
 src/course/optimizeRoute.ts   방문 순서 최적화
 src/course/courseService.ts   완성된 코스 응답 만들기
