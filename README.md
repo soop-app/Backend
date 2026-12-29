@@ -153,7 +153,8 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
   "budgetMax": 80000
 }
 ```
-- `endTime`, `budgetMin`, `budgetMax`는 선택. 예산은 **2인 기준**이에요.
+- 꼭 필요한 건 `date`, `startTime`뿐이에요. `start`, `transport`, 예산을 빼면 **저장된 코스 설정**(`PUT /api/cart/settings`)을 써요. 설정에도 출발 위치가 없으면 409 `START_REQUIRED`.
+- 예산은 **2인 기준**. `budgetMin`, `budgetMax` 중 하나라도 보내면 저장된 예산은 안 써요. `null`은 "예산 없음".
 - `start`에 좌표가 없으면 이름으로 카카오에서 찾아요.
 - 순서 정하는 규칙: ① 필수 고정 장소는 반드시 포함 → ② 가능한 많은 장소 포함 → ③ 이동+대기 시간이 가장 짧게 → ④ 같으면 사용자가 정한 순서에 가깝게
 - **이동 시간은 카카오 길찾기**로 구해요: 도보는 카카오맵 도보 경로 조회, 자동차는 카카오모빌리티 길찾기(+주차 5분). 추정치로 순서를 정한 뒤 그 순서의 구간만 길찾기로 확인하고 다시 계산해요 (호출 수 절약). 길찾기가 실패하면 그 구간만 직선거리 추정으로 대신하고 `travelFromPrevious.estimated: true`로 알려줘요.
@@ -186,6 +187,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | DRAFT_NOT_FOUND | 404 | 저장하려는 최적 경로 결과가 없거나 1시간이 지남 |
 | COURSE_NOT_FOUND | 404 | 저장한 코스가 없음 (남의 코스 포함) |
 | SAVED_FULL | 409 | 저장한 코스가 100개 |
+| START_REQUIRED | 409 | 출발 위치를 요청에도 코스 설정에도 안 정함 |
 | COURSE_NOT_POSSIBLE | 409 | 필수 장소를 시간 안에 넣을 수 없거나, 갈 수 있는 장소가 한 곳도 없음 |
 | TOO_MANY_REQUESTS | 429 | IP 하나가 1분에 60번 넘게 요청 |
 

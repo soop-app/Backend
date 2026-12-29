@@ -153,6 +153,10 @@ export class CartService {
     };
   }
 
+  async settings(userId: string): Promise<CartSettings> {
+    return this.carts.getSettings(userId);
+  }
+
   async items(userId: string): Promise<CartItem[]> {
     return this.carts.list(userId);
   }

@@ -15,10 +15,11 @@ export interface OptimizeRequest {
   day: number;
   startMinutes: number;
   endMinutes?: number;
-  start: { name: string; lat?: number; lng?: number };
-  transport: Transport;
-  budgetMin?: number; // 2인 총예산 범위 (원)
-  budgetMax?: number;
+  /** 아래 값을 빼면(undefined) 저장된 코스 설정을 사용 */
+  start?: { name: string; lat?: number; lng?: number };
+  transport?: Transport;
+  budgetMin?: number | null; // 2인 총예산 범위 (원). null = 예산 없음
+  budgetMax?: number | null;
 }
 
 export interface CourseStop {
@@ -122,7 +123,18 @@ export class CourseService {
     const items = await this.cart.items(req.userId);
     if (items.length === 0) throw new ConflictError('CART_EMPTY', '내 코스에 담긴 장소가 없어요. 장소를 먼저 담아 주세요.');
 
-    const start = await this.resolveStart(req.start);
+    const saved = await this.cart.settings(req.userId);
+    const startInput = req.start ?? saved.start;
+    if (!startInput) {
+      throw new ConflictError('START_REQUIRED', '출발 위치가 없어요. 코스 설정에서 출발 위치를 먼저 정해 주세요.');
+    }
+    const transport = req.transport ?? saved.transport;
+    // 예산은 둘 중 하나라도 보내면 보낸 값만 사용 (저장된 값과 섞여 최소 > 최대가 되지 않게)
+    const budget = req.budgetMin === undefined && req.budgetMax === undefined ? saved : req;
+    const budgetMin = budget.budgetMin ?? null;
+    const budgetMax = budget.budgetMax ?? null;
+
+    const start = await this.resolveStart(startInput);
 
     // 우리 DB 장소는 영업시간을 함께 가져옴
     const routePlaces: RoutePlace[] = await Promise.all(
@@ -149,7 +161,7 @@ export class CourseService {
         day: req.day,
         startMinutes: req.startMinutes,
         endMinutes: req.endMinutes,
-        transport: req.transport,
+        transport,
         places: routePlaces,
       })();
     } catch (e) {
@@ -183,7 +195,7 @@ export class CourseService {
         priceVerified: item.place.priceVerified,
         hoursVerified: s.place.hours !== null,
         travelFromPrevious: {
-          mode: req.transport,
+          mode: transport,
           minutes: s.travel.minutes,
           distanceMeters: s.travel.distanceMeters,
           estimated: s.travel.estimated,
@@ -208,13 +220,13 @@ export class CourseService {
       warnings.push('카카오에서 찾은 장소는 가격·영업시간이 확인되지 않아 비용·시간 계산이 정확하지 않을 수 있어요.');
     }
     if (stops.some((s) => s.waitMinutes > 0)) warnings.push('문 여는 시간을 기다려야 하는 장소가 있어요.');
-    if (req.budgetMax !== undefined && costForTwo > req.budgetMax) {
+    if (budgetMax !== null && costForTwo > budgetMax) {
       warnings.push(`예상 비용(2인 ${costForTwo.toLocaleString('ko-KR')}원)이 예산을 넘어요.`);
     }
 
     return {
       date: req.date,
-      transport: req.transport,
+      transport,
       start: { ...start, departAt: formatMinutes(req.startMinutes) },
       stops,
       dropped: plan.dropped.map((d) => ({ placeId: d.place.placeId, name: d.place.name, reason: d.reason })),
@@ -228,16 +240,16 @@ export class CourseService {
         costPerPerson,
         costForTwo,
         unknownPriceCount: stops.length - known.length,
-        budgetMin: req.budgetMin ?? null,
-        budgetMax: req.budgetMax ?? null,
-        budgetLeft: req.budgetMax === undefined ? null : req.budgetMax - costForTwo,
+        budgetMin,
+        budgetMax,
+        budgetLeft: budgetMax === null ? null : budgetMax - costForTwo,
       },
       warnings,
     };
   }
 
   /** 출발 위치: 좌표가 오면 그대로, 이름만 오면 카카오에서 찾음 (예: "성수역 3번 출구") */
-  private async resolveStart(s: OptimizeRequest['start']): Promise<LatLng & { name: string }> {
+  private async resolveStart(s: NonNullable<OptimizeRequest['start']>): Promise<LatLng & { name: string }> {
     if (s.lat !== undefined && s.lng !== undefined) return { name: s.name, lat: s.lat, lng: s.lng };
     if (this.kakao) {
       const [hit] = await this.kakao.searchKeyword(s.name).catch(() => []);

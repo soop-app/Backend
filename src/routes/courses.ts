@@ -15,7 +15,10 @@ const budgetWon = (name: string) =>
     .min(0, { error: `${name}은(는) 0원 이상이어야 해요` })
     .max(10_000_000, { error: `${name}은(는) 1,000만 원까지만 돼요` });
 
-/** POST /api/courses/optimize 본문 규칙 (내 코스 → 최적 경로 만들기) */
+/**
+ * POST /api/courses/optimize 본문 규칙 (내 코스 → 최적 경로 만들기)
+ * start·transport·예산을 빼면 저장된 코스 설정(PUT /api/cart/settings)을 씁니다.
+ */
 export const optimizeRequestSchema = z
   .object({
     date: dateStr,
@@ -33,17 +36,18 @@ export const optimizeRequestSchema = z
       .strict()
       .refine((s) => (s.lat === undefined) === (s.lng === undefined), {
         error: 'lat과 lng는 함께 보내야 해요',
-      }),
-    transport: z.enum(['walk', 'car'], { error: 'transport는 "walk" 또는 "car"여야 해요' }),
-    budgetMin: budgetWon('budgetMin(2인 최소 예산)').optional(),
-    budgetMax: budgetWon('budgetMax(2인 최대 예산)').optional(),
+      })
+      .optional(),
+    transport: z.enum(['walk', 'car'], { error: 'transport는 "walk" 또는 "car"여야 해요' }).optional(),
+    budgetMin: budgetWon('budgetMin(2인 최소 예산)').nullable().optional(),
+    budgetMax: budgetWon('budgetMax(2인 최대 예산)').nullable().optional(),
   })
   .strict()
   .refine((b) => !b.endTime || parseHHmm(b.endTime)! > parseHHmm(b.startTime)!, {
     error: '종료 시간은 시작 시간보다 뒤여야 해요 (자정을 넘기는 일정은 아직 지원하지 않아요)',
     path: ['endTime'],
   })
-  .refine((b) => b.budgetMin === undefined || b.budgetMax === undefined || b.budgetMin <= b.budgetMax, {
+  .refine((b) => b.budgetMin == null || b.budgetMax == null || b.budgetMin <= b.budgetMax, {
     error: 'budgetMin은 budgetMax보다 클 수 없어요',
     path: ['budgetMin'],
   });
