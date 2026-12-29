@@ -1,5 +1,8 @@
-import 'dotenv/config';
+import { config as loadEnv } from 'dotenv';
 import { z } from 'zod';
+
+// .env.local 이 있으면 먼저 읽음 (같은 이름이 둘 다 있으면 .env.local 값 사용)
+loadEnv({ path: ['.env.local', '.env'], quiet: true });
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
