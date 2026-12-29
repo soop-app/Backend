@@ -29,6 +29,6 @@ console.log(kakao ? '카카오 장소 검색: 켜짐' : '카카오 장소 검색
 const travel = config.KAKAO_REST_API_KEY ? new KakaoTravelTimes(config.KAKAO_REST_API_KEY) : undefined;
 console.log(travel ? '이동 시간: 카카오 길찾기 (실패하면 직선거리 추정)' : '이동 시간: 직선거리 추정');
 
-createApp({ places, kakao, carts, travel }).listen(config.PORT, () => {
+createApp({ places, kakao, carts, travel, corsOrigins: config.CORS_ORIGINS }).listen(config.PORT, () => {
   console.log(`서버 실행 중: http://localhost:${config.PORT}`);
 });

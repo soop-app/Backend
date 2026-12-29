@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import { InMemoryCartRepository, type CartRepository } from './cart/cartRepository.js';
 import { CartService } from './cart/cartService.js';
+import { cors } from './cors.js';
 import { CourseService } from './course/courseService.js';
 import { ConflictError, PlaceNotFoundError, RegionNotFoundError } from './errors.js';
 import type { PlaceRepository } from './places/placeRepository.js';
@@ -21,6 +22,8 @@ export interface AppOptions {
   travel?: TravelTimes;
   /** 1분에 IP 하나당 허용할 API 요청 수 (카카오 쿼터 보호) */
   rateLimitPerMinute?: number;
+  /** 우리 API 를 부를 수 있는 배포된 웹 주소 (개발용 localhost 는 항상 허용) */
+  corsOrigins?: string[];
 }
 
 export function createApp(opts: AppOptions) {
@@ -30,6 +33,7 @@ export function createApp(opts: AppOptions) {
 
   const app = express();
   app.disable('x-powered-by'); // 서버 종류를 굳이 알리지 않음
+  app.use(cors(opts.corsOrigins)); // 요청 제한·본문 읽기보다 먼저 (에러 응답에도 허용 헤더가 붙도록)
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/health', (_req, res) => {

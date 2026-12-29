@@ -9,6 +9,12 @@ import type { LatLng } from '../src/types.js';
 const A = { lat: 37.5446, lng: 127.0557 };
 const B = { lat: 37.545, lng: 127.0545 };
 
+/** 카카오맵 도보 경로 조회 공식 문서의 응답 모양 */
+const walkOk = (totalDistance: number, totalTime: number) => ({
+  status: 'OK',
+  route: { properties: { totalDistance, totalTime, landingUrl: 'https://map.kakao.com/link/by/walk/x' }, legs: [] },
+});
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -25,18 +31,22 @@ function client(respond: (url: URL) => Response | Promise<Response>) {
 }
 
 describe('KakaoTravelTimes', () => {
-  it('도보: dapi 도보 경로, 좌표는 경도,위도 순서, 초 → 분 올림', async () => {
-    const { c, calls } = client(() => json({ routes: [{ result_code: 0, summary: { distance: 812, duration: 601 } }] }));
+  it('도보: 공식 문서의 요청 이름(start_x = 경도)과 응답 모양, 초 → 분 올림', async () => {
+    const { c, calls } = client(() => json(walkOk(812, 601)));
     const leg = await c.leg(A, B, 'walk');
     expect(leg).toEqual({ minutes: 11, distanceMeters: 812, estimated: false });
     expect(calls[0]!.origin + calls[0]!.pathname).toBe('https://dapi.kakao.com/v2/routing/walk');
-    expect(calls[0]!.searchParams.get('origin')).toBe('127.0557,37.5446');
-    expect(calls[0]!.searchParams.get('destination')).toBe('127.0545,37.545');
+    expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({
+      start_x: '127.0557',
+      start_y: '37.5446',
+      end_x: '127.0545',
+      end_y: '37.545',
+    });
   });
 
-  it('도보: 다른 응답 모양(summary 최상위)도 읽음', async () => {
-    const { c } = client(() => json({ summary: { distance: 100, duration: 60 } }));
-    expect(await c.leg(A, B, 'walk')).toEqual({ minutes: 1, distanceMeters: 100, estimated: false });
+  it('도보: 출발지와 도착지가 같으면(SAME_POINT) 0분', async () => {
+    const { c } = client(() => json({ status: 'SAME_POINT' }));
+    expect(await c.leg(A, A, 'walk')).toEqual({ minutes: 0, distanceMeters: 0, estimated: false });
   });
 
   it('자동차: 카카오모빌리티 길찾기 + 주차 시간', async () => {
@@ -53,7 +63,7 @@ describe('KakaoTravelTimes', () => {
 
   it.each([
     ['형식이 다른 응답', () => json({ what: 1 })],
-    ['경로 없음', () => json({ routes: [{ result_code: 1 }] })],
+    ['경로 없음', () => json({ status: 'ROUTE_RESULT_NOT_FOUND' })],
     ['쿼터 초과', () => json({}, 429)],
   ])('%s → 직선거리 추정으로 대신 (estimated: true)', async (_n, respond) => {
     const { c, fallbacks } = client(respond);
@@ -69,7 +79,7 @@ describe('KakaoTravelTimes', () => {
   });
 
   it('같은 구간은 다시 부르지 않음 (캐시)', async () => {
-    const { c, calls } = client(() => json({ routes: [{ result_code: 0, summary: { distance: 10, duration: 60 } }] }));
+    const { c, calls } = client(() => json(walkOk(10, 60)));
     await c.leg(A, B, 'walk');
     await c.leg(A, B, 'walk');
     await c.leg(B, A, 'walk'); // 반대 방향은 다른 구간

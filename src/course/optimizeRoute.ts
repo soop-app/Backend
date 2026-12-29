@@ -136,7 +136,9 @@ export function optimizeRoute(input: RouteInput): RoutePlan {
   const pinned = input.places.filter((p) => p.pinned);
   const optional = input.places.filter((p) => !p.pinned);
 
-  for (let extra = optional.length; extra >= 0; extra--) {
+  // 필수 장소가 없으면 최소 1곳은 들어가야 코스가 됨 (빈 코스는 만들지 않음)
+  const minExtra = pinned.length > 0 ? 0 : 1;
+  for (let extra = optional.length; extra >= minExtra; extra--) {
     let best: (Omit<RoutePlan, 'dropped'> & { cost: number; inv: number }) | null = null;
     for (const chosen of subsets(optional, extra)) {
       for (const order of permutations([...pinned, ...chosen])) {
@@ -154,6 +156,12 @@ export function optimizeRoute(input: RouteInput): RoutePlan {
         .map((p) => ({ place: p, reason: dropReason(p, input) }));
       return { stops: best.stops, travelMinutes: best.travelMinutes, waitMinutes: best.waitMinutes, dropped };
     }
+  }
+
+  if (pinned.length === 0) {
+    throw new RouteNotPossibleError(
+      '선택한 날짜·시간 안에 갈 수 있는 장소가 없어요. 시간을 늘리거나 날짜를 바꿔 주세요.',
+    );
   }
 
   // 필수 장소만으로도 안 됨 → 왜 안 되는지 알려줌

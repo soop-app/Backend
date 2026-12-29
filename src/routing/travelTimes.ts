@@ -32,10 +32,9 @@ export const PARKING_MINUTES = 5;
  * - 도보: 카카오맵 도보 경로 조회 GET https://dapi.kakao.com/v2/routing/walk (2026-07-21 신규)
  * - 자동차: 카카오모빌리티 GET https://apis-navi.kakaomobility.com/v1/directions
  *   ※ 자동차 길찾기는 상업적으로 쓰면 무료 범위 안이라도 사전 제휴가 필요해요.
- * 좌표는 "경도,위도" 순서입니다.
- *
- * ⚠️ 도보 API 응답 형식은 문서로 최종 확인하지 못했습니다. 형식이 다르면 직선거리 추정으로 대신하니
- *    `npm run test:kakao` 로 실제 응답을 꼭 확인하세요.
+ * 요청 값 이름이 서로 다릅니다: 도보는 start_x·start_y·end_x·end_y, 자동차는 origin·destination("경도,위도").
+ * 도보 문서: https://developers.kakao.com/docs/ko/kakaomap/rest-api
+ * 실제 키로 되는지는 `npm run test:kakao` 로 확인하세요.
  */
 export class KakaoTravelTimes implements TravelTimes {
   private readonly cache = new Map<string, { leg: Leg; expiresAt: number }>();
@@ -69,11 +68,22 @@ export class KakaoTravelTimes implements TravelTimes {
   }
 
   private async walk(from: LatLng, to: LatLng) {
-    const params = new URLSearchParams({ origin: `${from.lng},${from.lat}`, destination: `${to.lng},${to.lat}` });
-    const body = await this.get(`https://dapi.kakao.com/v2/routing/walk?${params}`);
-    const s = readSummary(body);
-    if (!s) throw new Error('도보 경로 응답 형식이 예상과 달라요.');
-    return { minutes: Math.max(0, Math.ceil(s.duration / 60)), distanceMeters: Math.round(s.distance) };
+    // 도보는 자동차와 요청 이름이 다름: x = 경도, y = 위도를 따로 보냄
+    const params = new URLSearchParams({
+      start_x: String(from.lng),
+      start_y: String(from.lat),
+      end_x: String(to.lng),
+      end_y: String(to.lat),
+    });
+    const body = walkSchema.safeParse(await this.get(`https://dapi.kakao.com/v2/routing/walk?${params}`));
+    if (!body.success) throw new Error('도보 경로 응답 형식이 예상과 달라요.');
+    const { status, route } = body.data;
+    if (status === 'SAME_POINT') return { minutes: 0, distanceMeters: 0 }; // 출발지와 도착지가 같음
+    if (status !== 'OK' || !route) throw new Error(`도보 경로 없음 (${status})`);
+    return {
+      minutes: Math.ceil(route.properties.totalTime / 60),
+      distanceMeters: Math.round(route.properties.totalDistance),
+    };
   }
 
   private async car(from: LatLng, to: LatLng) {
@@ -116,22 +126,12 @@ const carSchema = z.object({
     .min(1),
 });
 
-/** 여러 응답 모양을 너그럽게 읽음: routes[0].summary / summary / 최상위 distance·duration */
-function readSummary(body: unknown): { distance: number; duration: number } | null {
-  const tries: unknown[] = [];
-  if (body && typeof body === 'object') {
-    const b = body as Record<string, unknown>;
-    const routes = b.routes;
-    if (Array.isArray(routes) && routes[0] && typeof routes[0] === 'object') {
-      const r = routes[0] as Record<string, unknown>;
-      if (typeof r.result_code === 'number' && r.result_code !== 0) return null;
-      tries.push(r.summary, r);
-    }
-    tries.push(b.summary, b);
-  }
-  for (const t of tries) {
-    const p = summarySchema.safeParse(t);
-    if (p.success) return p.data;
-  }
-  return null;
-}
+/** 도보: route 는 status 가 OK 일 때만 옴. totalTime 은 초, totalDistance 는 미터 */
+const walkSchema = z.object({
+  status: z.string(),
+  route: z
+    .object({
+      properties: z.object({ totalDistance: z.number().nonnegative(), totalTime: z.number().nonnegative() }),
+    })
+    .optional(),
+});

@@ -17,6 +17,7 @@ npm run dev                   # http://localhost:3000
   - 키는 카카오 디벨로퍼스 > 내 애플리케이션 > 앱 키 > **REST API 키**에서 확인해요.
   - 앱 관리 페이지의 [카카오맵]에서 사용 설정을 **ON**으로 바꿔야 해요.
 - `.env`는 GitHub에 올리면 안 돼요. `.gitignore`에 이미 넣어 뒀어요.
+- 웹 브라우저(Expo 웹 등)에서 부를 때: 개발용 `localhost`는 바로 돼요. 배포한 웹 주소는 `.env`의 `CORS_ORIGINS`에 넣어요. 안드로이드·iOS 앱은 상관없어요.
 
 ### PostgreSQL 쓰기 (선택)
 
@@ -160,7 +161,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | USER_ID_REQUIRED | 400 | `X-User-Id` 헤더가 없거나 형식이 틀림 |
 | REGION_NOT_FOUND / PLACE_NOT_FOUND | 404 | 지역·장소를 못 찾음 (카카오 장소는 30분 안에 검색한 것만 상세·담기 가능) |
 | CART_FULL / CART_EMPTY / CART_CHANGED | 409 | 장바구니 5개 초과 / 비어 있음 / 순서 목록이 담긴 것과 다름 |
-| COURSE_NOT_POSSIBLE | 409 | 필수 장소를 시간 안에 넣을 수 없음 |
+| COURSE_NOT_POSSIBLE | 409 | 필수 장소를 시간 안에 넣을 수 없거나, 갈 수 있는 장소가 한 곳도 없음 |
 | TOO_MANY_REQUESTS | 429 | IP 하나가 1분에 60번 넘게 요청 |
 
 ## 4. 아직 정하지 않은 것 (팀 협의)
@@ -174,7 +175,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 - 응답에 **영업시간이나 가격 정보가 없어요.** 그래서 예산과 시간으로 거르려면 우리 DB(`places`, `place_hours`)에 직접 넣어야 해요.
 - **대량으로 수집해서 저장하면 안 돼요.** 차단될 수 있어요. 카카오 결과는 요청이 올 때만 쓰고 저장하지 않아요.
-- **도보 경로 API**(2026-07-21 신규)는 응답 형식을 문서로 최종 확인하지 못했어요. `npm run test:kakao`(또는 `test-kakao.bat`) 결과의 [3]번에서 "(실제 길찾기)"가 나오는지 확인하세요.
+- **도보 경로 API**(2026-07-21 신규)는 [공식 문서](https://developers.kakao.com/docs/ko/kakaomap/rest-api)의 요청·응답 형식에 맞췄어요. 실제 키로는 아직 확인 전이니 `npm run test:kakao`(또는 `test-kakao.bat`) 결과의 [3]번에서 "(실제 길찾기)"가 나오는지 확인하세요.
 - **상업적으로 쓸 경우**, 예를 들어 광고 수익을 붙이면 카카오모빌리티 길찾기는 무료 쿼터 안에서도 미리 제휴가 필요해요.
 
 ## 6. 테스트

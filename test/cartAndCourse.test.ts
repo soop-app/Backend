@@ -226,6 +226,15 @@ describe('POST /api/courses/optimize', () => {
     expect(res.body.error.message).toMatch(/파스타집/);
   });
 
+  it('필수 고정이 없어도 한 곳도 못 넣으면 500이 아니라 409 COURSE_NOT_POSSIBLE', async () => {
+    const app = appWith();
+    await add(app, 'db:1');
+    const res = await optimize(app, { ...base, startTime: '13:00', endTime: '13:05' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('COURSE_NOT_POSSIBLE');
+    expect(res.body.error.message).toMatch(/시간/);
+  });
+
   it('문 열기 전에 도착하면 기다렸다가 시작 (주점 17시 오픈)', async () => {
     const app = appWith();
     await add(app, 'db:4');
