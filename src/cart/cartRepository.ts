@@ -1,3 +1,4 @@
+import type { UserData } from '../auth/accountRepository.js';
 import type { PlaceView } from '../places/placeView.js';
 
 /** 장바구니에 저장해 두는 장소 정보 (화면 표시·경로 계산에 필요한 최소한만) */
@@ -92,7 +93,7 @@ const sameSet = (a: string[], b: string[]) =>
   a.length === b.length && new Set(a).size === a.length && a.every((x) => b.includes(x));
 
 /** DB 없이 돌려볼 때 쓰는 메모리 저장소 */
-export class InMemoryCartRepository implements CartRepository {
+export class InMemoryCartRepository implements CartRepository, UserData {
   private readonly carts = new Map<string, CartItem[]>();
   private readonly settings = new Map<string, CartSettings>();
 
@@ -135,6 +136,24 @@ export class InMemoryCartRepository implements CartRepository {
 
   async saveSettings(userId: string, settings: CartSettings) {
     this.settings.set(userId, structuredClone(settings));
+  }
+
+  moveUser(from: string, to: string) {
+    const cart = this.carts.get(from);
+    if (cart?.length && !this.carts.get(to)?.length) {
+      this.carts.set(to, cart);
+      this.carts.delete(from);
+    }
+    const settings = this.settings.get(from);
+    if (settings && !this.settings.has(to)) {
+      this.settings.set(to, settings);
+      this.settings.delete(from);
+    }
+  }
+
+  clearUser(userId: string) {
+    this.carts.delete(userId);
+    this.settings.delete(userId);
   }
 }
 

@@ -2,6 +2,9 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
 import { createApp } from './app.js';
+import type { AccountRepository } from './auth/accountRepository.js';
+import { KakaoLoginClient } from './auth/kakaoLogin.js';
+import { PostgresAccountRepository } from './auth/postgresAccountRepository.js';
 import { InMemoryCartRepository, type CartRepository } from './cart/cartRepository.js';
 import { PostgresCartRepository } from './cart/postgresCartRepository.js';
 import { config } from './config.js';
@@ -20,12 +23,14 @@ let places: PlaceRepository;
 let carts: CartRepository;
 let savedCourses: SavedCourseRepository;
 let tastes: TasteRepository;
+let accounts: AccountRepository | undefined; // 없으면 메모리
 if (config.DATABASE_URL) {
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
   places = new PostgresPlaceRepository(pool);
   carts = new PostgresCartRepository(pool);
   savedCourses = new PostgresSavedCourseRepository(pool);
   tastes = new PostgresTasteRepository(pool);
+  accounts = new PostgresAccountRepository(pool);
   console.log('저장소: PostgreSQL');
 } else {
   places = new InMemoryPlaceRepository(SEED_PLACES);
@@ -41,6 +46,12 @@ console.log(kakao ? '카카오 장소 검색: 켜짐' : '카카오 장소 검색
 const travel = config.KAKAO_REST_API_KEY ? new KakaoTravelTimes(config.KAKAO_REST_API_KEY) : undefined;
 console.log(travel ? '이동 시간: 카카오 길찾기 (실패하면 직선거리 추정)' : '이동 시간: 직선거리 추정');
 
+const kakaoLogin = config.KAKAO_APP_ID ? new KakaoLoginClient(Number(config.KAKAO_APP_ID)) : null;
+console.log(kakaoLogin ? '카카오 로그인: 켜짐' : '카카오 로그인: 꺼짐 (KAKAO_APP_ID 없음)');
+if (process.env.NODE_ENV !== 'production') {
+  console.log('개발 모드: 로그인 없이 X-User-Id 로도 쓸 수 있어요. 배포할 때는 꼭 NODE_ENV=production 으로 켜세요.');
+}
+
 const server = express();
 server.disable('x-powered-by');
 if (process.env.NODE_ENV !== 'production') {
@@ -48,7 +59,7 @@ if (process.env.NODE_ENV !== 'production') {
   const testPage = fileURLToPath(new URL('../dev/test.html', import.meta.url));
   server.get('/test', (_req, res) => res.sendFile(testPage));
 }
-server.use(createApp({ places, kakao, carts, savedCourses, tastes, travel, corsOrigins: config.CORS_ORIGINS }));
+server.use(createApp({ places, kakao, carts, savedCourses, tastes, accounts, kakaoLogin, travel, corsOrigins: config.CORS_ORIGINS }));
 server.listen(config.PORT, () => {
   console.log(`서버 실행 중: http://localhost:${config.PORT}`);
   if (process.env.NODE_ENV !== 'production') console.log(`테스트 페이지: http://localhost:${config.PORT}/test`);

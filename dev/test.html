@@ -37,7 +37,12 @@
 </style>
 </head>
 <body>
-<header><h1>백엔드 테스트 페이지</h1><span id="health" class="sub" role="status">서버 확인 중…</span></header>
+<header><h1>백엔드 테스트 페이지</h1><span id="health" class="sub" role="status">서버 확인 중…</span><form id="loginForm" style="margin:0 0 0 auto;align-items:center">
+  <input name="token" type="password" placeholder="카카오 액세스 토큰" aria-label="카카오 액세스 토큰" autocomplete="off" required style="width:190px">
+  <button class="main">로그인</button>
+</form>
+<span id="loginInfo" hidden></span></header>
+<p id="loginErr" class="err" role="alert" style="margin:12px 16px" hidden></p>
 <main>
   <section>
     <h2>1. 장소 검색</h2>
@@ -108,17 +113,19 @@ if (!userId) {
   try { localStorage.setItem('testUserId', userId); } catch {}
 }
 
+let loginToken = null; // 로그인하면 우리 서버 토큰 (새로고침하면 사라짐)
+
 async function api(method, path, body) {
   let res, data;
   const t = performance.now();
   try {
-    res = await fetch(path, { method, headers: { 'X-User-Id': userId, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+    res = await fetch(path, { method, headers: { ...(loginToken ? { Authorization: `Bearer ${loginToken}` } : { 'X-User-Id': userId }), ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
     data = await res.json();
   } catch {
     throw new Error('서버에 연결하지 못했어요. run 창이 켜져 있는지 확인해 주세요.');
   }
   $('log').prepend(el('li', {}, `${res.status} ${method} ${decodeURIComponent(path)} (${Math.round(performance.now() - t)}ms)`));
-  $('raw').textContent = JSON.stringify(data, null, 2);
+  $('raw').textContent = JSON.stringify(data, (k, v) => (k === 'token' ? '(숨김)' : v), 2);
   if (!res.ok) {
     const e = data.error || {};
     throw new Error([e.message, ...(e.details || []).map((d) => d.message)].filter(Boolean).join(' ') + ` (${e.code || res.status})`);
@@ -215,6 +222,26 @@ $('routeForm').onsubmit = (ev) => {
       ...r.dropped.map((d) => el('p', { className: 'note' }, `빠진 장소: ${d.name}. ${d.reason}`)),
       ...r.warnings.map((w) => el('p', { className: 'note' }, w)));
     showSave(r.draftId);
+  });
+};
+
+const reloadMine = async () => {
+  $('route').replaceChildren(); showSave(null);
+  cart = await api('GET', '/api/cart'); drawCart(); await loadSaved();
+};
+$('loginForm').onsubmit = (ev) => {
+  ev.preventDefault();
+  submit(ev.target, 'loginErr', async (f) => {
+    const r = await api('POST', '/api/auth/kakao', { accessToken: f.get('token').trim(), guestId: userId });
+    ev.target.reset(); loginToken = r.token; ev.target.hidden = true;
+    const out = el('button', { type: 'button' }, '로그아웃');
+    out.onclick = async () => {
+      try { await api('POST', '/api/auth/logout'); } catch (e) { showErr('loginErr', e); }
+      loginToken = null; $('loginInfo').hidden = true; ev.target.hidden = false; await reloadMine();
+    };
+    $('loginInfo').replaceChildren(`${r.user.nickname || '이름 없음'} 님 (카카오${r.isNewUser ? ', 새 회원' : ''}) `, out);
+    $('loginInfo').hidden = false;
+    await reloadMine();
   });
 };
 

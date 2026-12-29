@@ -93,7 +93,7 @@ export function placesRouter(deps: {
   router.get('/search', async (req, res) => {
     const q = parseOr400(searchQuerySchema, req.query, res);
     if (!q) return;
-    const ctx = await contextFor(optionalUserId(req), q.date, q.tags, q.startTime, q.endTime);
+    const ctx = await contextFor(optionalUserId(res), q.date, q.tags, q.startTime, q.endTime);
     const result = await deps.search.search(
       {
         region: q.region,
@@ -119,7 +119,7 @@ export function placesRouter(deps: {
   router.get('/:id', async (req, res) => {
     const q = parseOr400(detailQuerySchema, req.query, res);
     if (!q) return;
-    const ctx = await contextFor(optionalUserId(req), q.date, q.tags);
+    const ctx = await contextFor(optionalUserId(res), q.date, q.tags);
     res.json(await deps.search.getById(req.params.id, ctx));
   });
 

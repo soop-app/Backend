@@ -105,3 +105,24 @@ CREATE TABLE IF NOT EXISTS user_tastes (
   walking     TEXT CHECK (walking IN ('less', 'normal', 'more')),
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- v0.6: 회원. 같은 사람이 카카오와 애플로 각각 가입하면 서로 다른 회원입니다.
+-- users.id 는 'user:…' 모양이고, 다른 테이블의 user_id 에 그대로 들어갑니다.
+CREATE TABLE IF NOT EXISTS users (
+  id                TEXT PRIMARY KEY,
+  provider          TEXT NOT NULL CHECK (provider IN ('kakao', 'apple')),
+  provider_user_id  TEXT NOT NULL,                   -- 카카오 회원번호
+  nickname          TEXT,
+  email             TEXT,                            -- 동의했을 때만
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (provider, provider_user_id)
+);
+
+-- 로그인 상태 (기기마다 1줄). 토큰 원문은 저장하지 않고 해시만 저장합니다.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);

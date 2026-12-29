@@ -48,11 +48,17 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 ## 3. API (v0.2 — 디자인 흐름: 검색 → 담기 → 최적 경로)
 
-로그인 전까지는 앱이 처음 켜질 때 만든 **임시 사용자 ID**를 `X-User-Id` 헤더로 보내요 (영문·숫자·`-`·`_` 8~64자).
-로그인을 만들면 로그인 토큰에서 꺼낸 계정 ID로 바뀌어요.
+**누구인지 알려주는 방법**
+- **회원:** 카카오 로그인으로 받은 우리 서버 토큰을 `Authorization: Bearer 토큰` 헤더로 보내요.
+- **로그인 전 (개발용):** 앱이 만든 임시 ID를 `X-User-Id` 헤더로 보내요 (영문·숫자·`-`·`_` 8~64자). `NODE_ENV=production`이면 안 통하고 401이에요.
+- 둘 다 보내면 토큰만 봐요. 토큰이 틀리거나 만료되면 401 `INVALID_TOKEN`.
 
 | 메서드 | 주소 | 화면 | 하는 일 |
 |---|---|---|---|
+| POST | `/api/auth/kakao` | 로그인 | 카카오 토큰 → 우리 서버 토큰 |
+| POST | `/api/auth/logout` | 마이페이지 로그아웃 | 이 기기만 로그아웃 |
+| GET | `/api/me` | 마이페이지 | 이름·이메일·로그인 방식 |
+| DELETE | `/api/me` | 회원 탈퇴 | 모든 데이터 삭제 |
 | GET | `/api/places/search` | 홈 → 검색 결과 | 장소 검색 (필터·정렬) |
 | GET | `/api/places/:id` | 장소 상세 | 장소 하나 (`db:1`, `kakao:12345`) |
 | GET | `/api/locations/search?q=` | 내 코스 `출발 위치` | 출발 위치 후보 최대 10곳 |
@@ -71,6 +77,25 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | GET | `/api/me/taste` | 마이페이지 나의 취향 | 저장한 취향 (없으면 `saved: false`) |
 | PUT | `/api/me/taste` | 취향 조사 마지막, 나의 취향 수정 | 취향 5문항 저장 |
 | POST | `/api/courses/recommend` | (보류) | 조건만으로 자동 추천 — 기획상 '고급 AI 코스 생성' 때 다시 사용 |
+
+### 카카오 로그인 `POST /api/auth/kakao`
+
+```json
+{ "accessToken": "앱이 카카오에서 받은 액세스 토큰", "guestId": "로그인 전에 쓰던 X-User-Id (선택)" }
+```
+```json
+{ "token": "...", "expiresAt": "...", "isNewUser": true,
+  "user": { "id": "user:...", "provider": "kakao", "nickname": "호준", "email": null, "createdAt": "..." } }
+```
+- 처음이면 201(`isNewUser: true` → 취향 조사 화면), 아니면 200.
+- 마지막으로 쓴 뒤 30일이 지나면 만료돼요. 계속 쓰면 저절로 늘어나서 갱신 요청은 필요 없어요.
+- `guestId`를 보내면 로그인 전 장바구니·설정·취향·저장 코스를 계정으로 옮겨요. 계정에 이미 있으면 계정 것을 유지하고, 저장 코스만 합쳐요. (개발 모드에서만)
+- `nickname`, `email`은 사용자가 동의했을 때만 있어요.
+- 서버에는 `KAKAO_APP_ID`(앱 ID 숫자)가 필요해요. **다른 앱에서 받은 토큰을 거르는 데 써요.**
+
+**회원 탈퇴 `DELETE /api/me`**: 본문에 `{ "kakaoAccessToken": "..." }`를 같이 보내면 카카오 연결도 끊어요. 응답 `{ "deleted": true, "kakaoUnlinked": true }`. 연결 끊기에 실패해도 우리 데이터는 지워져요.
+
+**새 테이블을 만들 때:** `user_id`가 있으면 `src/auth/postgresAccountRepository.ts`의 `USER_DATA_TABLES`에도 넣어요. 빠뜨리면 DB 테스트가 실패해서 알려줘요.
 
 ### 장소 검색 `GET /api/places/search`
 
@@ -211,7 +236,11 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 |---|---|---|
 | INVALID_REQUEST | 400 | 값이 틀림. `details`에 칸별 한글 메시지 |
 | INVALID_JSON | 400 | JSON 형식이 깨짐 |
-| USER_ID_REQUIRED | 400 | `X-User-Id` 헤더가 없거나 형식이 틀림 |
+| USER_ID_REQUIRED | 400 | (개발 모드) 토큰도 없고 `X-User-Id`도 없거나 형식이 틀림 |
+| LOGIN_REQUIRED | 401 | 로그인해야 하는 기능 |
+| INVALID_TOKEN | 401 | 우리 서버 토큰이 틀리거나 만료됨 → 다시 로그인 |
+| INVALID_KAKAO_TOKEN | 401 | 카카오 토큰이 틀리거나, 만료됐거나, 다른 앱의 것 |
+| LOGIN_UNAVAILABLE | 503 | 카카오 장애이거나 서버에 `KAKAO_APP_ID`가 없음 |
 | REGION_NOT_FOUND / PLACE_NOT_FOUND | 404 | 지역·장소를 못 찾음 (카카오 장소는 30분 안에 검색한 것만 상세·담기 가능) |
 | CART_FULL / CART_EMPTY / CART_CHANGED | 409 | 장바구니 5개 초과 / 비어 있음 / 순서 목록이 담긴 것과 다름 |
 | DRAFT_NOT_FOUND | 404 | 저장하려는 최적 경로 결과가 없거나 1시간이 지남 |
@@ -239,7 +268,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 ## 6. 테스트
 
 ```powershell
-npm test          # 실제 DB 테스트 12개는 아래 변수가 없으면 건너뜀
+npm test          # 실제 DB 테스트는 아래 변수가 없으면 건너뜀
 npm run typecheck
 ```
 
@@ -261,6 +290,7 @@ src/routes/                   주소별 요청 검증 (places, cart, courses, co
 src/places/placeSearch.ts     장소 검색·상세 (우리 DB + 카카오)
 src/places/placeView.ts       화면에 내려주는 장소 모양
 src/cart/                     장바구니 (메모리 / PostgreSQL)
+src/auth/                     회원·로그인 상태·카카오 로그인
 src/taste/                    취향 조사 (메모리 / PostgreSQL)
 src/saved/                    저장한 코스 (메모리 / PostgreSQL)
 src/course/optimizeRoute.ts   방문 순서 최적화
@@ -275,7 +305,8 @@ src/time.ts, src/geo.ts       시간·거리 계산
 
 - [x] 장소 검색·상세, 장바구니, 경로 최적화 (v0.2)
 - [x] 코스 저장·조회·삭제
-- [ ] 카카오 로그인 → 애플 로그인 (iOS 심사 4.8) → 취향 조사 5문항·마이페이지
+- [x] 카카오 로그인·회원 탈퇴, 취향 조사 저장
+- [ ] 애플 로그인 (iOS 심사 4.8, 유료 개발자 계정 필요)
 - [ ] 실제 장소 데이터 넣기 (직접 확인한 가격·영업시간·사진)
 - [x] 이동 시간을 카카오 길찾기(도보·자동차)로 (실패 시 추정)
 - [ ] 자정을 넘기는 일정 지원하기

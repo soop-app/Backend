@@ -22,6 +22,7 @@ describe('CORS (웹 브라우저에서 부를 때)', () => {
     expect(res.headers['access-control-allow-methods']).toMatch(/PUT/);
     expect(res.headers['access-control-allow-methods']).toMatch(/PATCH/);
     expect(res.headers['access-control-allow-headers']).toMatch(/X-User-Id/);
+    expect(res.headers['access-control-allow-headers']).toMatch(/Authorization/);
   });
 
   it('실제 요청과 에러 응답에도 허용 헤더가 붙음', async () => {

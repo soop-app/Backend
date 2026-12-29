@@ -1,3 +1,4 @@
+import type { UserData } from '../auth/accountRepository.js';
 import type { CourseResult } from '../course/courseService.js';
 
 /** 한 사람이 저장할 수 있는 최대 코스 수 */
@@ -27,7 +28,7 @@ export interface SavedCourseRepository {
 }
 
 /** DB 없이 돌려볼 때 쓰는 메모리 저장소 (서버를 끄면 사라짐) */
-export class InMemorySavedCourseRepository implements SavedCourseRepository {
+export class InMemorySavedCourseRepository implements SavedCourseRepository, UserData {
   private readonly byUser = new Map<string, SavedCourse[]>(); // 앞쪽이 최근
 
   private of(userId: string) {
@@ -61,5 +62,18 @@ export class InMemorySavedCourseRepository implements SavedCourseRepository {
     const next = mine.filter((c) => c.id !== id);
     this.byUser.set(userId, next);
     return next.length !== mine.length;
+  }
+
+  moveUser(from: string, to: string) {
+    const mine = this.of(to);
+    const room = SAVED_MAX - mine.length;
+    const moved = this.of(from).filter((g) => !mine.some((m) => m.draftId === g.draftId)).slice(0, room);
+    if (moved.length === 0) return;
+    this.byUser.set(to, [...moved, ...mine].sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+    this.byUser.set(from, this.of(from).filter((g) => !moved.includes(g)));
+  }
+
+  clearUser(userId: string) {
+    this.byUser.delete(userId);
   }
 }

@@ -20,7 +20,7 @@ export function cors(allowedOrigins: string[] = []): RequestHandler {
     if (req.method === 'OPTIONS' && req.get('access-control-request-method')) {
       // 브라우저가 본 요청 전에 보내는 사전 확인 요청
       res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE');
-      res.set('Access-Control-Allow-Headers', 'Content-Type, X-User-Id');
+      res.set('Access-Control-Allow-Headers', 'Content-Type, X-User-Id, Authorization');
       res.set('Access-Control-Max-Age', '600');
       res.status(204).end();
       return;

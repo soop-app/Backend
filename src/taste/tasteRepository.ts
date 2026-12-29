@@ -1,3 +1,5 @@
+import type { UserData } from '../auth/accountRepository.js';
+
 /** 취향 조사 선택지 (Figma 01-1 ~ 01-5). 화면 글자는 오른쪽 주석 */
 export const TASTE_OPTIONS = {
   /** 1. 음식 (여러 개) */
@@ -36,7 +38,7 @@ export interface TasteRepository {
 }
 
 /** DB 없이 돌려볼 때 쓰는 메모리 저장소 */
-export class InMemoryTasteRepository implements TasteRepository {
+export class InMemoryTasteRepository implements TasteRepository, UserData {
   private readonly tastes = new Map<string, SavedTaste>();
 
   async get(userId: string) {
@@ -47,5 +49,16 @@ export class InMemoryTasteRepository implements TasteRepository {
     const saved = { taste: structuredClone(taste), updatedAt: new Date().toISOString() };
     this.tastes.set(userId, saved);
     return structuredClone(saved);
+  }
+
+  moveUser(from: string, to: string) {
+    const taste = this.tastes.get(from);
+    if (!taste || this.tastes.has(to)) return;
+    this.tastes.set(to, taste);
+    this.tastes.delete(from);
+  }
+
+  clearUser(userId: string) {
+    this.tastes.delete(userId);
   }
 }

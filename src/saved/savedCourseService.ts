@@ -64,6 +64,11 @@ export class SavedCourseService {
     return id;
   }
 
+  /** 로그인하면 로그인 전에 만든 최적 경로도 계정에서 저장할 수 있게 */
+  moveDrafts(from: string, to: string): void {
+    for (const d of this.drafts.values()) if (d.userId === from) d.userId = to;
+  }
+
   async save(userId: string, req: { draftId: string; title?: string; region?: string }) {
     // 이미 저장한 코스면 그대로 돌려줌 (draft 가 만료된 뒤 다시 눌러도 에러가 나지 않게)
     const already = await this.repo.findByDraft(userId, req.draftId);

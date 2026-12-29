@@ -1,5 +1,7 @@
-import type { Request, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
+import type { User } from '../auth/accountRepository.js';
+import type { AuthService } from '../auth/authService.js';
 import { dayOfWeek, parseHHmm } from '../time.js';
 
 export const hhmm = z
@@ -34,26 +36,77 @@ export function parseOr400<T>(schema: z.ZodType<T>, value: unknown, res: Respons
   return null;
 }
 
-/**
- * 임시 사용자 ID (로그인 전까지): 앱이 처음 켜질 때 만든 무작위 값을 X-User-Id 헤더로 보냄
- * 로그인을 만들면 로그인 토큰에서 꺼낸 계정 ID 로 바뀝니다.
- */
-const USER_ID = /^[A-Za-z0-9_-]{8,64}$/;
+/** 임시 사용자 ID (개발용): 앱이 처음 켜질 때 만든 무작위 값. 회원 ID 에는 ':' 가 있어서 여기에 맞지 않음 */
+export const GUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
-export function optionalUserId(req: Request): string | null {
-  const v = req.get('x-user-id');
-  return v && USER_ID.test(v) ? v : null;
+export interface Login {
+  user: User;
+  token: string;
 }
 
-export function requireUserId(req: Request, res: Response): string | null {
-  const id = optionalUserId(req);
-  if (id) return id;
+/** identify 미들웨어가 res.locals 에 넣어 두는 값 */
+interface Identity {
+  userId: string | null;
+  login: Login | null;
+  allowGuest: boolean;
+}
+const identity = (res: Response) => res.locals as Identity;
+
+/**
+ * 모든 /api 요청에서 누구인지 알아냄
+ * 1) Authorization: Bearer 토큰 → 회원. 토큰이 틀렸으면 임시 ID 가 있어도 401
+ * 2) 토큰이 없으면 X-User-Id → 임시 사용자 (allowGuest 일 때만. 배포 환경에서는 꺼짐)
+ */
+export function identify(auth: AuthService | null, allowGuest: boolean): RequestHandler {
+  return async (req, res, next) => {
+    const id = identity(res);
+    id.allowGuest = allowGuest;
+    id.userId = null;
+    id.login = null;
+    const header = req.get('authorization');
+    if (header !== undefined) {
+      const token = /^Bearer ([A-Za-z0-9_-]{20,200})$/i.exec(header)?.[1];
+      const user = token && auth ? await auth.authenticate(token) : null;
+      if (user) {
+        id.userId = user.id;
+        id.login = { user, token: token! };
+      } else if (!(req.method === 'POST' && req.path === '/auth/kakao')) {
+        // 만료된 토큰이 헤더에 남아 있어도 다시 로그인은 할 수 있어야 함
+        res.status(401).json({ error: { code: 'INVALID_TOKEN', message: '로그인이 만료됐어요. 다시 로그인해 주세요.' } });
+        return;
+      }
+    } else if (allowGuest) {
+      const v = req.get('x-user-id');
+      if (v && GUEST_ID.test(v)) id.userId = v;
+    }
+    next();
+  };
+}
+
+export function optionalUserId(res: Response): string | null {
+  return identity(res).userId;
+}
+
+export function requireUserId(_req: Request, res: Response): string | null {
+  const id = identity(res);
+  if (id.userId) return id.userId;
+  if (!id.allowGuest) return loginRequired(res);
   res.status(400).json({
     error: {
       code: 'USER_ID_REQUIRED',
-      message: 'X-User-Id 헤더가 필요해요 (영문·숫자·-·_ 8~64자).',
+      message: '로그인 토큰(Authorization) 또는 X-User-Id 헤더(영문·숫자·-·_ 8~64자)가 필요해요.',
     },
   });
+  return null;
+}
+
+/** 회원만 쓸 수 있는 기능 (내 정보·로그아웃·탈퇴) */
+export function requireLogin(res: Response): Login | null {
+  return identity(res).login ?? loginRequired(res);
+}
+
+function loginRequired(res: Response): null {
+  res.status(401).json({ error: { code: 'LOGIN_REQUIRED', message: '로그인이 필요해요.' } });
   return null;
 }
 

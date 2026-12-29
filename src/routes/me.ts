@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { TASTE_OPTIONS, type SavedTaste, type TasteRepository } from '../taste/tasteRepository.js';
-import { parseOr400, requireUserId } from './common.js';
+import type { AuthService } from '../auth/authService.js';
+import { kakaoToken, userView } from './auth.js';
+import { parseOr400, requireLogin, requireUserId } from './common.js';
 
 const many = <const T extends readonly [string, ...string[]]>(options: T, field: string) =>
   z
@@ -31,9 +33,26 @@ const view = (s: SavedTaste | null) => ({
   updatedAt: s?.updatedAt ?? null,
 });
 
-/** 내 정보. 지금은 취향만 (로그인을 만들면 회원 정보도 여기에) */
-export function meRouter(tastes: TasteRepository): Router {
+const withdrawSchema = z.object({ kakaoAccessToken: kakaoToken.optional() }).strict();
+
+/** 내 정보: 회원 정보·탈퇴(로그인 필요), 취향 */
+export function meRouter(tastes: TasteRepository, auth: AuthService | null): Router {
   const router = Router();
+
+  router.get('/', (_req, res) => {
+    const login = requireLogin(res);
+    if (!login) return;
+    res.json(userView(login.user));
+  });
+
+  /** 회원 탈퇴: 우리 서버의 데이터를 모두 삭제. 카카오 토큰을 같이 보내면 카카오 연결도 끊음 */
+  router.delete('/', async (req, res) => {
+    const login = requireLogin(res);
+    if (!login) return;
+    const body = parseOr400(withdrawSchema, req.body ?? {}, res);
+    if (!body) return;
+    res.json({ deleted: true, ...(await auth!.withdraw(login.user, body.kakaoAccessToken)) });
+  });
 
   router.get('/taste', async (req, res) => {
     const userId = requireUserId(req, res);

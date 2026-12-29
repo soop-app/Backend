@@ -1,13 +1,18 @@
 import express, { type ErrorRequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
+import { InMemoryAccountRepository, type AccountRepository, type UserData } from './auth/accountRepository.js';
+import { AuthService } from './auth/authService.js';
+import { InvalidKakaoTokenError, KakaoLoginUnavailableError, type KakaoLogin } from './auth/kakaoLogin.js';
 import { InMemoryCartRepository, type CartRepository } from './cart/cartRepository.js';
 import { CartService } from './cart/cartService.js';
 import { cors } from './cors.js';
 import { CourseService } from './course/courseService.js';
-import { ConflictError, CourseNotFoundError, PlaceNotFoundError, RegionNotFoundError, SearchUnavailableError } from './errors.js';
+import { ConflictError, CourseNotFoundError, LoginUnavailableError, PlaceNotFoundError, RegionNotFoundError, SearchUnavailableError } from './errors.js';
 import type { PlaceRepository } from './places/placeRepository.js';
 import { PlaceSearchService, type KakaoPlaces } from './places/placeSearch.js';
+import { authRouter } from './routes/auth.js';
 import { cartRouter } from './routes/cart.js';
+import { identify } from './routes/common.js';
 import { coursesRouter } from './routes/courses.js';
 import { locationsRouter } from './routes/locations.js';
 import { meRouter } from './routes/me.js';
@@ -27,6 +32,12 @@ export interface AppOptions {
   savedCourses?: SavedCourseRepository;
   /** 없으면 메모리에 저장 (서버를 끄면 사라짐) */
   tastes?: TasteRepository;
+  /** 카카오 로그인. 없으면 로그인 기능이 꺼짐 (503) */
+  kakaoLogin?: KakaoLogin | null;
+  /** 회원·로그인 상태. 없으면 메모리에 저장 */
+  accounts?: AccountRepository;
+  /** 로그인 없이 X-User-Id 로 쓸 수 있는지. 배포 환경(NODE_ENV=production)에서는 기본으로 꺼짐 */
+  allowGuest?: boolean;
   /** 이동 시간 계산기 (없으면 직선거리 추정) */
   travel?: TravelTimes;
   /** 1분에 IP 하나당 허용할 API 요청 수 (카카오 쿼터 보호) */
@@ -37,9 +48,18 @@ export interface AppOptions {
 
 export function createApp(opts: AppOptions) {
   const search = new PlaceSearchService(opts.places, opts.kakao);
-  const cart = new CartService(opts.carts ?? new InMemoryCartRepository(), opts.places, search);
+  const carts = opts.carts ?? new InMemoryCartRepository();
+  const savedCourses = opts.savedCourses ?? new InMemorySavedCourseRepository();
+  const tastes = opts.tastes ?? new InMemoryTasteRepository();
+  const memoryData = [carts, savedCourses, tastes].filter((r): r is typeof r & UserData => 'moveUser' in r);
+  const auth = opts.kakaoLogin
+    ? new AuthService(opts.accounts ?? new InMemoryAccountRepository(memoryData), opts.kakaoLogin)
+    : null;
+  const allowGuest = opts.allowGuest ?? process.env.NODE_ENV !== 'production';
+
+  const cart = new CartService(carts, opts.places, search);
   const course = new CourseService(cart, opts.places, opts.kakao, opts.travel);
-  const saved = new SavedCourseService(opts.savedCourses ?? new InMemorySavedCourseRepository());
+  const saved = new SavedCourseService(savedCourses);
 
   const app = express();
   app.disable('x-powered-by'); // 서버 종류를 굳이 알리지 않음
@@ -60,9 +80,11 @@ export function createApp(opts: AppOptions) {
       message: { error: { code: 'TOO_MANY_REQUESTS', message: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.' } },
     }),
   );
+  app.use('/api', identify(auth, allowGuest));
+  app.use('/api/auth', authRouter({ auth, allowGuest, onLogin: (guest, user) => saved.moveDrafts(guest, user) }));
   app.use('/api/places', placesRouter({ places: opts.places, search, cart }));
   app.use('/api/locations', locationsRouter(opts.kakao));
-  app.use('/api/me', meRouter(opts.tastes ?? new InMemoryTasteRepository()));
+  app.use('/api/me', meRouter(tastes, auth));
   app.use('/api/cart', cartRouter(cart));
   app.use('/api/courses', coursesRouter({ places: opts.places, kakao: opts.kakao, course, saved }));
 
@@ -82,6 +104,15 @@ export function createApp(opts: AppOptions) {
     }
     if (err instanceof CourseNotFoundError) {
       res.status(404).json({ error: { code: err.code, message: err.message } });
+      return;
+    }
+    if (err instanceof InvalidKakaoTokenError) {
+      res.status(401).json({ error: { code: 'INVALID_KAKAO_TOKEN', message: '카카오 로그인을 확인하지 못했어요. 다시 로그인해 주세요.' } });
+      return;
+    }
+    if (err instanceof LoginUnavailableError || err instanceof KakaoLoginUnavailableError) {
+      if (err instanceof KakaoLoginUnavailableError) console.warn('[kakao login]', err.message);
+      res.status(503).json({ error: { code: 'LOGIN_UNAVAILABLE', message: new LoginUnavailableError().message } });
       return;
     }
     if (err instanceof SearchUnavailableError) {
