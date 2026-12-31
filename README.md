@@ -63,6 +63,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | DELETE | `/api/me` | 회원 탈퇴 | 모든 데이터 삭제 |
 | GET | `/api/regions` | 홈 `데이트 지역` | 지역 목록 `{ regions: [{ name, lat, lng }] }`. `name`을 검색의 `region`에 그대로 넣어요 |
 | GET | `/api/places/search` | 홈 → 검색 결과 | 장소 검색 (필터·정렬) |
+| GET | `/api/places/recommended` | 홈 `취향에 딱 맞아요`·`전체 보기` | 저장한 취향과 잘 맞는 순서의 우리 DB 장소 |
 | GET | `/api/places/:id` | 장소 상세 | 장소 하나 (`db:1`, `kakao:12345`) |
 | GET | `/api/locations/search?q=` | 내 코스 `출발 위치` | 출발 위치 후보 최대 10곳 |
 | GET | `/api/cart` | 내 코스 | 담은 장소 목록·합계 |
@@ -126,13 +127,19 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | date, startTime, endTime | `2026-11-14`, `13:00`, `19:00` | 그날 영업시간 표시·영업 여부 판단 |
 | openOnly | `true` | 그 시간에 영업 중인 곳만 (date 필요) |
 | sort | `recommended` / `price` / `distance` | 추천순·가격순·거리순 |
-| tags | `조용함,감성` | 취향 태그 → `matchPercent` 계산 (취향 조사 전 임시) |
+| tags | `조용함,감성` | 취향 태그 → `matchPercent` 계산. 안 보내면 저장한 취향을 써요 |
 | transport | `walk` / `car` | 검색 반경 (도보 1.5km, 차 5km) |
 
 응답의 장소 하나: `id, source(db/kakao), name, category, categoryLabel, subCategory(예: 소품샵), description, imageUrl(null이면 기본 이미지), address, lat, lng, nearestStation{name, walkMinutes}, pricePerPerson, priceVerified, isIndoor, stayMinutes, hoursOnDate{open, close, breaks[{start, end}]}, openStatus(open/closed/unknown), matchPercent, mapUrl, inCart`
 
 - `hoursOnDate.breaks`는 브레이크 타임이에요. 데이트 시간 중에 쉬는 시간이 끼어 있어도, 쉬기 전이나 후에 `stayMinutes`만큼 머물 수 있으면 `openStatus`는 `open`이에요.
 - 최적 경로는 브레이크 타임에 걸리지 않게 짜요. 필요하면 다시 열 때까지 기다려요 (`waitMinutes`).
+
+### 홈 맞춤 추천 `GET /api/places/recommended`
+
+- 선택 쿼리: `region`(지역), `date`(그날 영업시간), `limit`(1~50, 기본 10)
+- 우리 DB 장소만, `matchPercent` 높은 순으로 와요. 같으면 등록한 순서예요.
+- 응답: `{ "personalized": true, "total": 9, "places": [...] }`. 로그인 전이거나 취향이 없으면 `personalized`는 `false`, `matchPercent`는 `null`이에요.
 
 ### 출발 위치 검색 `GET /api/locations/search?q=성수역 3번 출구`
 
@@ -248,7 +255,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - 다섯 값을 **매번 모두** 보내요. 안 고른 건 여러 개는 `[]`, 하나는 `null`.
 - "나중에 하기"면 안 보내도 돼요. 그때 조회하면 `saved: false`와 빈 값이 와요.
 - 응답(조회·저장 같음): `saved`, 위 다섯 값, `updatedAt`
-- 아직 추천·일치율에는 쓰지 않아요 (선택지를 장소 태그로 바꾸는 규칙을 정한 뒤 연결).
+- 저장하면 검색·상세의 `matchPercent`와 홈 맞춤 추천에 바로 반영돼요. `walking`은 아직 반영하지 않아요.
 
 ### 에러
 
@@ -275,7 +282,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 - **예산 기준**: 디자인 홈에 '총 예산 (2인)'으로 확정. 그런데 내 코스의 '예상 총비용'은 1인 가격 합계라 'N원 여유'가 맞지 않아요 → API는 1인·2인을 둘 다 주고, `budget.remaining`은 2인끼리 비교해요
 - **사진**: 카카오는 사진을 안 줘요. 우리 DB `image_url`(직접 찍었거나 허락받은 사진) + 없으면 카테고리별 기본 이미지
-- **취향 일치율**: 지금은 임시 계산식(취향 태그 중 장소가 가진 비율). 취향 조사 생기면 다시 정하기
+- **취향 일치율**: 지금은 임시 계산식(저장한 취향을 바꾼 태그 중 장소가 가진 비율). 팀에서 정하기
 - **소품샵**: 필터 칩에 없어서 지금은 '체험' 안의 세부 분류(`subCategory`)
 
 ## 5. 지켜야 할 카카오 규칙
