@@ -71,6 +71,20 @@ const detailQuerySchema = z
   })
   .strict();
 
+const recommendedQuerySchema = z
+  .object({
+    region: z.string().trim().min(1, { error: 'region이 비어 있어요' }).max(30, { error: 'region은 30글자까지만 돼요' }).optional(),
+    date: dateStr.optional(),
+    limit: z.coerce
+      .number({ error: 'limit은 숫자여야 해요' })
+      .int({ error: 'limit은 소수점 없는 숫자여야 해요' })
+      .min(1, { error: 'limit은 1 이상이어야 해요' })
+      .max(50, { error: 'limit은 50까지만 돼요' })
+      .optional()
+      .default(10),
+  })
+  .strict();
+
 export function placesRouter(deps: {
   places: PlaceRepository;
   search: PlaceSearchService;
@@ -123,6 +137,15 @@ export function placesRouter(deps: {
       ctx,
     );
     res.json(result);
+  });
+
+  /** 홈 'OO님 취향에 딱 맞아요' 목록과 '전체 보기'. '/:id' 보다 먼저 있어야 함 */
+  router.get('/recommended', async (req, res) => {
+    const q = parseOr400(recommendedQuerySchema, req.query, res);
+    if (!q) return;
+    const ctx = await contextFor(optionalUserId(res), q.date, []);
+    const result = await deps.search.recommend(q.region, q.limit, ctx);
+    res.json({ personalized: ctx.tasteTags.length > 0, ...result });
   });
 
   /** 장소 상세 (id: db:1 또는 kakao:12345) */

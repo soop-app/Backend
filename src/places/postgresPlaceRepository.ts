@@ -109,6 +109,11 @@ export class PostgresPlaceRepository implements PlaceRepository {
     return rows.map(toPlace);
   }
 
+  async findAllActive(): Promise<Place[]> {
+    const { rows } = await this.pool.query<PlaceRow>(`${SELECT_PLACES} WHERE p.is_active GROUP BY p.id ORDER BY p.id`);
+    return rows.map(toPlace);
+  }
+
   async findActiveById(id: number): Promise<Place | null> {
     if (!Number.isSafeInteger(id) || id <= 0) return null;
     const { rows } = await this.pool.query<PlaceRow>(

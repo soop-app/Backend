@@ -27,6 +27,10 @@ describe.skipIf(!url)('PostgresPlaceRepository (실제 DB)', () => {
     }
   });
 
+  it('전체 목록이 메모리 버전과 같음 (홈 취향 맞춤 목록)', async () => {
+    expect(strip(await pgRepo.findAllActive())).toEqual(strip(await memRepo.findAllActive()));
+  });
+
   it('반경 검색 결과가 메모리 버전과 같음', async () => {
     const center = { lat: 37.5446, lng: 127.056 };
     for (const r of [300, 1500, 5000]) {

@@ -129,6 +129,17 @@ export class PlaceSearchService {
     };
   }
 
+  /**
+   * 홈 화면의 취향 맞춤 목록. 가격·태그를 아는 우리 DB 장소만 씀 (카카오 장소는 일치율을 낼 수 없음)
+   * 일치율 높은 순, 같으면 등록 순. 지역을 안 고른 상태면 전체에서 고름
+   */
+  async recommend(region: string | undefined, limit: number, ctx: ViewContext): Promise<{ total: number; places: PlaceView[] }> {
+    const found = region ? await this.places.findActiveByRegion(region) : await this.places.findAllActive();
+    const views = found.map((p) => viewFromPlace(p, ctx));
+    views.sort((a, b) => (b.matchPercent ?? -1) - (a.matchPercent ?? -1));
+    return { total: views.length, places: views.slice(0, limit) };
+  }
+
   /** 장소 하나 (상세 화면). 카카오 장소는 최근 검색 결과에 있을 때만 */
   async getById(id: string, ctx: ViewContext): Promise<PlaceView> {
     const m = /^(db|kakao):([A-Za-z0-9]{1,30})$/.exec(id);

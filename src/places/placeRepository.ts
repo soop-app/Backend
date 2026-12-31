@@ -8,6 +8,8 @@ export interface PlaceRepository {
   findActiveNear(center: LatLng, radiusMeters: number): Promise<Place[]>;
   /** 이름에 keyword 가 들어간 장소 찾기 */
   findActiveByName(keyword: string, region?: string): Promise<Place[]>;
+  /** 영업 중인 장소 전부 (홈의 취향 맞춤 목록) */
+  findAllActive(): Promise<Place[]>;
   /** 번호로 장소 하나 찾기 (없거나 폐업이면 null) */
   findActiveById(id: number): Promise<Place | null>;
 }

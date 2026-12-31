@@ -22,6 +22,10 @@ export class InMemoryPlaceRepository implements PlaceRepository {
     return this.places.filter((p) => p.name.toLowerCase().includes(k) && (r === undefined || p.region === r));
   }
 
+  async findAllActive(): Promise<Place[]> {
+    return [...this.places];
+  }
+
   async findActiveById(id: number): Promise<Place | null> {
     return this.places.find((p) => p.id === id) ?? null;
   }
