@@ -4,6 +4,8 @@ import type { CartService } from '../cart/cartService.js';
 import type { PlaceRepository } from '../places/placeRepository.js';
 import type { PlaceSearchService } from '../places/placeSearch.js';
 import type { ViewContext } from '../places/placeView.js';
+import { tasteToTags } from '../places/tags.js';
+import type { TasteRepository } from '../taste/tasteRepository.js';
 import { dayOfWeek, parseHHmm } from '../time.js';
 import { CATEGORIES } from '../types.js';
 import { commaList, dateStr, hhmm, optionalUserId, parseOr400, queryBool } from './common.js';
@@ -73,8 +75,16 @@ export function placesRouter(deps: {
   places: PlaceRepository;
   search: PlaceSearchService;
   cart: CartService;
+  tastes: TasteRepository;
 }): Router {
   const router = Router();
+
+  /** 쿼리의 tags 가 있으면 그것을, 없으면 저장된 취향을 태그로 바꿔 씀 */
+  const tasteTagsFor = async (userId: string | null, tags: string[]): Promise<string[]> => {
+    if (tags.length > 0 || !userId) return tags;
+    const saved = await deps.tastes.get(userId);
+    return saved ? tasteToTags(saved.taste) : [];
+  };
 
   const contextFor = async (
     userId: string | null,
@@ -85,7 +95,7 @@ export function placesRouter(deps: {
   ): Promise<ViewContext> => ({
     day: date === undefined ? undefined : dayOfWeek(date)!,
     window: start && end ? { start: parseHHmm(start)!, end: parseHHmm(end)! } : undefined,
-    tasteTags: tags,
+    tasteTags: await tasteTagsFor(userId, tags),
     cartKeys: userId ? await deps.cart.keys(userId) : new Set(),
   });
 

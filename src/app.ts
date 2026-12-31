@@ -94,7 +94,7 @@ export function createApp(opts: AppOptions) {
   app.use('/api', identify(auth, allowGuest));
   app.use('/api/auth', authRouter({ auth, allowGuest, onLogin: (guest, user) => saved.moveDrafts(guest, user) }));
   app.use('/api/regions', regionsRouter(regions));
-  app.use('/api/places', placesRouter({ places: opts.places, search, cart }));
+  app.use('/api/places', placesRouter({ places: opts.places, search, cart, tastes }));
   app.use('/api/locations', locationsRouter(opts.kakao));
   app.use('/api/me', meRouter(tastes, auth));
   app.use('/api/cart', cartRouter(cart));
