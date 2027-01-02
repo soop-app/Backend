@@ -125,6 +125,7 @@ describe('저장한 코스 목록·삭제', () => {
 });
 
 describe('SavedCourseService', () => {
+  const times = { retime: async (c: CourseResult) => c };
   const course = {
     date: '2026-11-14', transport: 'walk', stops: [{ name: 'A', address: '어딘가' }],
     summary: { startAt: '13:00', endAt: '14:00', placeCount: 1, costForTwo: 0, unknownPriceCount: 0 },
@@ -132,7 +133,7 @@ describe('SavedCourseService', () => {
 
   it('1시간이 지난 결과는 저장 못 하지만, 이미 저장한 건 다시 눌러도 괜찮음', async () => {
     let now = 0;
-    const s = new SavedCourseService(new InMemorySavedCourseRepository(), () => now);
+    const s = new SavedCourseService(new InMemorySavedCourseRepository(), times, () => now);
     const a = s.keepDraft(USER, course);
     const b = s.keepDraft(USER, course);
     expect((await s.save(USER, { draftId: a })).course.title).toBe('우리의 데이트'); // 주소에 구가 없을 때
@@ -142,7 +143,7 @@ describe('SavedCourseService', () => {
   });
 
   it(`최대 ${SAVED_MAX}개`, async () => {
-    const s = new SavedCourseService(new InMemorySavedCourseRepository());
+    const s = new SavedCourseService(new InMemorySavedCourseRepository(), times);
     for (let i = 0; i < SAVED_MAX; i++) await s.save(USER, { draftId: s.keepDraft(USER, course) });
     await expect(s.save(USER, { draftId: s.keepDraft(USER, course) })).rejects.toMatchObject({ code: 'SAVED_FULL' });
   });

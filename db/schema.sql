@@ -103,7 +103,8 @@ ALTER TABLE cart_settings DROP CONSTRAINT IF EXISTS cart_settings_transport_chec
 ALTER TABLE cart_settings ADD CONSTRAINT cart_settings_transport_check CHECK (transport IN ('walk', 'car', 'transit'));
 
 -- v0.4: 저장한 데이트 코스
--- course 에는 저장한 순간의 최적 경로 결과(장소 순서·시간·비용)를 통째로 넣습니다.
+-- course 에는 최적 경로 결과(장소 순서·비용)를 넣습니다. 이동 시간과 시각은 직선거리로 계산한 추정치만 넣습니다.
+-- (카카오 길찾기 값은 저장 금지. 코스를 열 때 새로 조회해서 보여 줌)
 -- 카카오 장소는 사용자가 직접 저장한 코스에 들어 있는 것만, 화면에 필요한 정보만 남습니다.
 CREATE TABLE IF NOT EXISTS saved_courses (
   id          UUID PRIMARY KEY,

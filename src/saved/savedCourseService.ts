@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { CourseResult } from '../course/courseService.js';
+import type { CourseResult, CourseService } from '../course/courseService.js';
 import { ConflictError, CourseNotFoundError } from '../errors.js';
 import { SAVED_MAX, type SavedCourse, type SavedCourseRepository } from './savedCourseRepository.js';
 
@@ -40,12 +40,6 @@ const summary = (s: SavedCourse): SavedCourseSummary => ({
   savedAt: s.savedAt,
 });
 
-/** 카카오가 대중교통 조회 결과의 보관을 허용하지 않아서, 노선·요금 안내는 빼고 저장 */
-const withoutTransitRoutes = (c: CourseResult): CourseResult => ({
-  ...c,
-  stops: c.stops.map((s) => ({ ...s, travelFromPrevious: { ...s.travelFromPrevious, transit: null } })),
-});
-
 const detail = (s: SavedCourse): SavedCourseDetail => ({ ...summary(s), course: s.course });
 
 /** 앱이 지역을 안 보냈을 때: 첫 장소 주소에서 구 이름을 꺼냄 ("서울 성동구 …" → "성동구") */
@@ -59,6 +53,8 @@ export class SavedCourseService {
 
   constructor(
     private readonly repo: SavedCourseRepository,
+    /** 카카오 길찾기 값은 저장할 수 없음 → 저장할 때는 추정치로, 열 때는 새로 조회해서 바꿈 */
+    private readonly times: Pick<CourseService, 'retime'>,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -78,7 +74,7 @@ export class SavedCourseService {
   async save(userId: string, req: { draftId: string; title?: string; region?: string }) {
     // 이미 저장한 코스면 그대로 돌려줌 (draft 가 만료된 뒤 다시 눌러도 에러가 나지 않게)
     const already = await this.repo.findByDraft(userId, req.draftId);
-    if (already) return { created: false, course: detail(already) };
+    if (already) return { created: false, course: await this.fresh(already) };
 
     const draft = this.drafts.get(req.draftId);
     if (!draft || draft.userId !== userId || draft.expiresAt < this.now()) {
@@ -90,13 +86,19 @@ export class SavedCourseService {
       draftId: req.draftId,
       title: req.title ?? (region ? `${region} 데이트` : '우리의 데이트'),
       region,
-      course: withoutTransitRoutes(draft.course),
+      course: await this.times.retime(draft.course, 'estimate'),
       savedAt: new Date(this.now()).toISOString(),
     });
     if (r === 'full') {
       throw new ConflictError('SAVED_FULL', `코스는 최대 ${SAVED_MAX}개까지 저장할 수 있어요. 안 쓰는 코스를 지워 주세요.`);
     }
-    return { created: r.created, course: detail(r.saved) };
+    // 방금 만든 코스는 화면에서 본 그대로 돌려줌 (저장된 값은 추정치)
+    return { created: r.created, course: detail({ ...r.saved, course: draft.course }) };
+  }
+
+  /** 저장한 장소와 순서에 지금 조회한 이동 시간을 넣음 */
+  private async fresh(s: SavedCourse): Promise<SavedCourseDetail> {
+    return detail({ ...s, course: await this.times.retime(s.course, 'live') });
   }
 
   async list(userId: string, limit: number) {
@@ -107,7 +109,7 @@ export class SavedCourseService {
   async get(userId: string, id: string): Promise<SavedCourseDetail> {
     const c = await this.repo.find(userId, id);
     if (!c) throw new CourseNotFoundError();
-    return detail(c);
+    return this.fresh(c);
   }
 
   async remove(userId: string, id: string): Promise<void> {

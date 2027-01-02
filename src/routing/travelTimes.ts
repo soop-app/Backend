@@ -52,21 +52,18 @@ export const PARKING_MINUTES = 5;
  * - 도보: 카카오맵 도보 경로 조회 GET https://dapi.kakao.com/v2/routing/walk (2026-07-21 신규)
  * - 대중교통: 카카오맵 대중교통 경로 조회 GET https://dapi.kakao.com/v2/routing/publictraffic (2026-07-21 신규)
  *   ※ 출발 시각을 보낼 수 없어서 그 시각의 막차·배차는 반영되지 않아요.
- *   ※ 카카오가 결과를 보관해 다시 쓰는 것을 허용하지 않아서 캐시하지 않아요. https://devtalk.kakao.com/t/153488
  * - 자동차: 카카오모빌리티 GET https://apis-navi.kakaomobility.com/v1/directions
  *   ※ 자동차 길찾기는 상업적으로 쓰면 무료 범위 안이라도 사전 제휴가 필요해요.
+ * ※ 카카오가 도보·대중교통 결과를 보관해 다시 쓰는 것을 허용하지 않아서 결과를 캐시하지 않아요. https://devtalk.kakao.com/t/153488
  * 요청 값 이름이 서로 다릅니다: 도보·대중교통은 start_x·start_y·end_x·end_y, 자동차는 origin·destination("경도,위도").
  * 도보·대중교통 문서: https://developers.kakao.com/docs/ko/kakaomap/rest-api
  * 실제 키 확인: 2026-12-29 (다시 확인하려면 `npm run test:kakao`)
  */
 export class KakaoTravelTimes implements TravelTimes {
-  private readonly cache = new Map<string, { leg: Leg; expiresAt: number }>();
-
   constructor(
     private readonly restApiKey: string,
     private readonly fetchImpl: FetchLike = fetch,
     private readonly timeoutMs = 3000,
-    private readonly now: () => number = Date.now,
     private readonly onFallback: (reason: string) => void = (r) => console.warn('[routing]', r),
   ) {
     if (!restApiKey) throw new Error('KAKAO_REST_API_KEY 가 비어 있습니다.');
@@ -74,21 +71,13 @@ export class KakaoTravelTimes implements TravelTimes {
 
   async leg(from: LatLng, to: LatLng, mode: Transport): Promise<Leg> {
     if (mode === 'transit') return this.transitLeg(from, to);
-    const key = `${mode}:${from.lng.toFixed(5)},${from.lat.toFixed(5)}>${to.lng.toFixed(5)},${to.lat.toFixed(5)}`;
-    const hit = this.cache.get(key);
-    if (hit && hit.expiresAt > this.now()) return hit.leg;
-
-    let leg: Leg;
     try {
       const real = mode === 'walk' ? await this.walk(from, to) : await this.car(from, to);
-      leg = { ...real, estimated: false };
-      this.cache.set(key, { leg, expiresAt: this.now() + 6 * 60 * 60 * 1000 }); // 6시간
-      while (this.cache.size > 5000) this.cache.delete(this.cache.keys().next().value!);
+      return { ...real, estimated: false };
     } catch (e) {
       this.onFallback((e as Error).message);
-      leg = { ...estimateTravel(from, to, mode), estimated: true };
+      return { ...estimateTravel(from, to, mode), estimated: true };
     }
-    return leg;
   }
 
   /** 대중교통 구간. 걷는 게 더 빠르면 도보로 바꿈 */

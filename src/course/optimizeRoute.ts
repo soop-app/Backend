@@ -55,7 +55,7 @@ export class RouteNotPossibleError extends Error {
 const DAY_END = 24 * 60;
 
 /** 도착한 뒤 머무는 동안 계속 영업 중인 가장 이른 시작 시각 (없으면 null) */
-function earliestStart(hours: OpeningHours[] | null, day: number, arrive: number, stay: number, limit: number) {
+export function earliestStart(hours: OpeningHours[] | null, day: number, arrive: number, stay: number, limit: number) {
   if (hours === null) return arrive + stay <= limit ? arrive : null; // 모르면 그대로
   const opens = hours
     .filter((h) => h.day === day)

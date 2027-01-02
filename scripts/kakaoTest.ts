@@ -57,7 +57,7 @@ try {
   log('');
   log('[3] 길찾기: 잠실역 → 롯데월드몰 (도보·자동차), 잠실역 → 성수역 (대중교통)');
   const fallbacks: string[] = [];
-  const travel = new KakaoTravelTimes(config.KAKAO_REST_API_KEY, fetch, 5000, Date.now, (r) => fallbacks.push(r));
+  const travel = new KakaoTravelTimes(config.KAKAO_REST_API_KEY, fetch, 5000, (r) => fallbacks.push(r));
   const from = { lat: 37.5133, lng: 127.1001 };
   const to = { lat: 37.5126, lng: 127.1025 };
   for (const mode of ['walk', 'car'] as const) {

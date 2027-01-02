@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { InMemoryPlaceRepository } from '../src/places/inMemoryPlaceRepository.js';
 import { SEED_PLACES } from '../src/places/seedData.js';
 import { KakaoTravelTimes, PARKING_MINUTES, type FetchLike, type TravelTimes } from '../src/routing/travelTimes.js';
+import { InMemorySavedCourseRepository } from '../src/saved/savedCourseRepository.js';
 import type { LatLng } from '../src/types.js';
 
 const A = { lat: 37.5446, lng: 127.0557 };
@@ -26,7 +27,7 @@ function client(respond: (url: URL) => Response | Promise<Response>) {
     return respond(u);
   };
   const fallbacks: string[] = [];
-  const c = new KakaoTravelTimes('test-key', fetchImpl, 1000, Date.now, (r) => fallbacks.push(r));
+  const c = new KakaoTravelTimes('test-key', fetchImpl, 1000, (r) => fallbacks.push(r));
   return { c, calls, fallbacks };
 }
 
@@ -74,15 +75,14 @@ describe('KakaoTravelTimes', () => {
   });
 
   it('네트워크 실패도 추정으로 대신', async () => {
-    const c = new KakaoTravelTimes('k', async () => { throw new Error('ECONNRESET'); }, 1000, Date.now, () => {});
+    const c = new KakaoTravelTimes('k', async () => { throw new Error('ECONNRESET'); }, 1000, () => {});
     expect((await c.leg(A, B, 'walk')).estimated).toBe(true);
   });
 
-  it('같은 구간은 다시 부르지 않음 (캐시)', async () => {
+  it('카카오 규칙: 도보 결과를 캐시하지 않음', async () => {
     const { c, calls } = client(() => json(walkOk(10, 60)));
     await c.leg(A, B, 'walk');
     await c.leg(A, B, 'walk');
-    await c.leg(B, A, 'walk'); // 반대 방향은 다른 구간
     expect(calls).toHaveLength(2);
   });
 });
@@ -156,20 +156,40 @@ describe('KakaoTravelTimes 대중교통', () => {
   });
 });
 
-describe('대중교통 코스 저장', () => {
-  it('최적 경로에는 노선 안내가 있고, 저장한 코스에는 없음', async () => {
+describe('코스 저장: 카카오 이동 시간은 저장하지 않음', () => {
+  it('저장소에는 추정치만, 열 때마다 새로 조회한 값', async () => {
+    let minutes = 99;
     const transit = { transfers: 0, farePerPerson: 1550, steps: [] };
-    const travel: TravelTimes = { leg: async () => ({ minutes: 20, distanceMeters: 9000, estimated: false, transit }) };
-    const app = createApp({ places: new InMemoryPlaceRepository(SEED_PLACES), kakao: null, travel, rateLimitPerMinute: 10_000 });
+    const travel: TravelTimes = { leg: async () => ({ minutes, distanceMeters: 9000, estimated: false, transit }) };
+    const repo = new InMemorySavedCourseRepository();
+    const app = createApp({ places: new InMemoryPlaceRepository(SEED_PLACES), kakao: null, travel, savedCourses: repo, rateLimitPerMinute: 10_000 });
     const as = (r: request.Test) => r.set('X-User-Id', 'transit-user-0001');
     await as(request(app).post('/api/cart/items')).send({ placeId: 'db:1' });
     const settings = { start: { name: '강남역', lat: 37.4979, lng: 127.0276 }, transport: 'transit', budgetMin: null, budgetMax: null };
     expect((await as(request(app).put('/api/cart/settings')).send(settings)).status).toBe(200);
     const made = (await as(request(app).post('/api/courses/optimize')).send({ date: '2026-11-14', startTime: '13:00' })).body;
     expect(made.transport).toBe('transit');
-    expect(made.stops[0].travelFromPrevious).toEqual({ mode: 'transit', minutes: 20, distanceMeters: 9000, estimated: false, transit });
+    expect(made.stops[0].travelFromPrevious).toEqual({ mode: 'transit', minutes: 99, distanceMeters: 9000, estimated: false, transit });
     const saved = (await as(request(app).post('/api/courses')).send({ draftId: made.draftId })).body;
-    expect(saved.course.stops[0].travelFromPrevious).toMatchObject({ mode: 'transit', transit: null });
+    expect(saved.course.stops[0].arriveAt).toBe('14:39'); // 저장 직후에는 방금 본 그대로
+
+    const stored = (await repo.find('transit-user-0001', saved.id))!.course;
+    expect(stored.stops[0]!.travelFromPrevious).toMatchObject({ estimated: true, transit: null });
+    expect(stored.stops[0]!.arriveAt).not.toBe('14:39');
+    expect(stored.summary.travelMinutes).toBe(stored.stops[0]!.travelFromPrevious.minutes);
+    expect(stored.summary.endAt).toBe(stored.stops[0]!.leaveAt);
+    expect(stored.warnings.join(' ')).toMatch(/추정치/);
+
+    minutes = 40; // 나중에 열었더니 길찾기 결과가 달라짐
+    const opened = (await as(request(app).get(`/api/courses/${saved.id}`))).body;
+    expect(opened.course.stops[0]).toMatchObject({ arriveAt: '13:40', travelFromPrevious: { minutes: 40, estimated: false, transit } });
+    expect(opened.endAt).toBe(opened.course.stops[0].leaveAt);
+    expect(opened.course.warnings.join(' ')).not.toMatch(/추정치/);
+
+    minutes = 11 * 60; // 자정을 넘기면 에러 대신 안내
+    const late = await as(request(app).get(`/api/courses/${saved.id}`));
+    expect(late.status).toBe(200);
+    expect(late.body.course.warnings.join(' ')).toMatch(/영업시간에 맞지 않는/);
   });
 });
 

@@ -4,10 +4,10 @@ import type { PlaceRepository } from '../places/placeRepository.js';
 import type { KakaoPlaces } from '../places/placeSearch.js';
 import { kakaoLinkPoint, kakaoMapUrl } from '../places/placeView.js';
 import { estimatedTravelTimes, type Leg, type TransitRoute, type TravelTimes } from '../routing/travelTimes.js';
-import { formatMinutes } from '../time.js';
+import { dayOfWeek, formatMinutes, parseHHmm } from '../time.js';
 import type { Category, LatLng, Transport } from '../types.js';
 import { estimateTravel } from '../geo.js';
-import { optimizeRoute, RouteNotPossibleError, type RoutePlace } from './optimizeRoute.js';
+import { earliestStart, optimizeRoute, RouteNotPossibleError, type RoutePlace } from './optimizeRoute.js';
 
 export interface OptimizeRequest {
   userId: string;
@@ -94,6 +94,40 @@ const directions = (from: LatLng & { name: string }, to: LatLng & { name: string
  */
 const wholeRoute = (mode: Transport, points: Array<LatLng & { name: string }>) =>
   `https://map.kakao.com/link/by/${mode === 'transit' ? 'traffic' : mode}/${points.map((p) => kakaoLinkPoint(p.name, p)).join('/')}`;
+
+const travelView = (leg: Leg, transport: Transport): CourseStop['travelFromPrevious'] => ({
+  mode: leg.mode ?? transport,
+  minutes: leg.minutes,
+  distanceMeters: leg.distanceMeters,
+  estimated: leg.estimated,
+  transit: leg.transit ?? null,
+});
+
+const legUrl = (transport: Transport, mode: Transport, from: LatLng & { name: string }, to: LatLng & { name: string }) =>
+  transport === 'transit' ? wholeRoute(mode, [from, to]) : directions(from, to);
+
+const courseUrl = (transport: Transport, start: LatLng & { name: string }, stops: CourseStop[]) =>
+  transport === 'transit' && stops.length > 1
+    ? null
+    : wholeRoute(stops.length === 1 ? stops[0]!.travelFromPrevious.mode : transport, [start, ...stops]);
+
+function warningsFor(stops: CourseStop[], costForTwo: number, budgetMax: number | null): string[] {
+  const warnings: string[] = [];
+  if (stops.some((s) => s.travelFromPrevious.estimated)) {
+    warnings.push('일부 이동 시간은 길찾기 대신 직선거리로 계산한 추정치예요.');
+  }
+  if (stops.some((s) => s.travelFromPrevious.mode === 'transit')) {
+    warnings.push('버스·지하철 시간은 출발 시각을 반영하지 않아요. 막차와 배차는 출발 전에 카카오맵에서 확인하세요.');
+  }
+  if (stops.some((s) => !s.priceVerified || !s.hoursVerified)) {
+    warnings.push('카카오에서 찾은 장소는 가격·영업시간이 확인되지 않아 비용·시간 계산이 정확하지 않을 수 있어요.');
+  }
+  if (stops.some((s) => s.waitMinutes > 0)) warnings.push('문 여는 시간을 기다려야 하는 장소가 있어요.');
+  if (budgetMax !== null && costForTwo > budgetMax) {
+    warnings.push(`예상 비용(2인 ${costForTwo.toLocaleString('ko-KR')}원)이 예산을 넘어요.`);
+  }
+  return warnings;
+}
 
 export class CourseService {
   constructor(
@@ -192,7 +226,7 @@ export class CourseService {
     const stops: CourseStop[] = plan.stops.map((s, idx) => {
       const item = byId.get(s.place.placeId)!;
       const here = { name: s.place.name, lat: s.place.lat, lng: s.place.lng };
-      const mode = s.travel.mode ?? transport;
+      const travelFromPrevious = travelView(s.travel, transport);
       const stop: CourseStop = {
         order: idx + 1,
         placeId: s.place.placeId,
@@ -213,15 +247,9 @@ export class CourseService {
         costPerPerson: item.place.pricePerPerson,
         priceVerified: item.place.priceVerified,
         hoursVerified: s.place.hours !== null,
-        travelFromPrevious: {
-          mode,
-          minutes: s.travel.minutes,
-          distanceMeters: s.travel.distanceMeters,
-          estimated: s.travel.estimated,
-          transit: s.travel.transit ?? null,
-        },
+        travelFromPrevious,
         mapUrl: item.place.mapUrl || kakaoMapUrl(here.name, here),
-        directionsUrl: transport === 'transit' ? wholeRoute(mode, [prev, here]) : directions(prev, here),
+        directionsUrl: legUrl(transport, travelFromPrevious.mode, prev, here),
       };
       prev = here;
       return stop;
@@ -232,27 +260,12 @@ export class CourseService {
     const costForTwo = costPerPerson * 2;
     const last = plan.stops[plan.stops.length - 1]!;
 
-    const warnings: string[] = [];
-    if (stops.some((s) => s.travelFromPrevious.estimated)) {
-      warnings.push('일부 이동 시간은 길찾기 대신 직선거리로 계산한 추정치예요.');
-    }
-    if (stops.some((s) => s.travelFromPrevious.mode === 'transit')) {
-      warnings.push('버스·지하철 시간은 출발 시각을 반영하지 않아요. 막차와 배차는 출발 전에 카카오맵에서 확인하세요.');
-    }
-    if (stops.some((s) => !s.priceVerified || !s.hoursVerified)) {
-      warnings.push('카카오에서 찾은 장소는 가격·영업시간이 확인되지 않아 비용·시간 계산이 정확하지 않을 수 있어요.');
-    }
-    if (stops.some((s) => s.waitMinutes > 0)) warnings.push('문 여는 시간을 기다려야 하는 장소가 있어요.');
-    if (budgetMax !== null && costForTwo > budgetMax) {
-      warnings.push(`예상 비용(2인 ${costForTwo.toLocaleString('ko-KR')}원)이 예산을 넘어요.`);
-    }
-
     return {
       date: req.date,
       transport,
       start: { ...start, departAt: formatMinutes(req.startMinutes) },
       stops,
-      directionsUrl: transport === 'transit' && stops.length > 1 ? null : wholeRoute(stops.length === 1 ? stops[0]!.travelFromPrevious.mode : transport, [start, ...stops]),
+      directionsUrl: courseUrl(transport, start, stops),
       dropped: plan.dropped.map((d) => ({ placeId: d.place.placeId, name: d.place.name, reason: d.reason })),
       summary: {
         startAt: formatMinutes(req.startMinutes),
@@ -268,6 +281,61 @@ export class CourseService {
         budgetMax,
         budgetLeft: budgetMax === null ? null : budgetMax - costForTwo,
       },
+      warnings: warningsFor(stops, costForTwo, budgetMax),
+    };
+  }
+
+  /**
+   * 장소와 순서는 그대로 두고 이동 시간과 시각만 다시 계산 (저장한 코스용)
+   * - estimate: 직선거리 추정만 사용. 카카오 길찾기 값은 저장할 수 없어서 저장할 때 씀
+   * - live: 길찾기를 새로 조회. 저장한 코스를 열 때 씀
+   */
+  async retime(course: CourseResult, source: 'estimate' | 'live'): Promise<CourseResult> {
+    const { transport, start } = course;
+    const travel = source === 'live' ? this.travel : estimatedTravelTimes;
+    const points = [start, ...course.stops];
+    const [legs, hours] = await Promise.all([
+      Promise.all(course.stops.map((s, i) => travel.leg(points[i]!, s, transport))),
+      Promise.all(
+        course.stops.map(async (s) => {
+          const m = /^db:(\d+)$/.exec(s.placeId);
+          return m ? ((await this.places.findActiveById(Number(m[1])))?.hours ?? null) : null;
+        }),
+      ),
+    ]);
+
+    const departAt = parseHHmm(start.departAt)!;
+    const day = dayOfWeek(course.date)!;
+    let now = departAt;
+    let travelMinutes = 0;
+    let waitMinutes = 0;
+    let closed = false;
+    const stops = course.stops.map((s, i): CourseStop => {
+      const travelFromPrevious = travelView(legs[i]!, transport);
+      const arrive = now + travelFromPrevious.minutes;
+      const open = earliestStart(hours[i]!, day, arrive, s.stayMinutes, 24 * 60);
+      if (open === null) closed = true;
+      const begin = open ?? arrive;
+      now = begin + s.stayMinutes;
+      travelMinutes += travelFromPrevious.minutes;
+      waitMinutes += begin - arrive;
+      return {
+        ...s,
+        arriveAt: formatMinutes(arrive),
+        startAt: formatMinutes(begin),
+        leaveAt: formatMinutes(now),
+        waitMinutes: begin - arrive,
+        travelFromPrevious,
+        directionsUrl: legUrl(transport, travelFromPrevious.mode, points[i]!, s),
+      };
+    });
+    const warnings = warningsFor(stops, course.summary.costForTwo, course.summary.budgetMax);
+    if (closed) warnings.push('이동 시간을 다시 계산하니 영업시간에 맞지 않는 장소가 있어요. 최적 경로를 다시 만들어 보세요.');
+    return {
+      ...course,
+      stops,
+      directionsUrl: courseUrl(transport, start, stops),
+      summary: { ...course.summary, endAt: formatMinutes(now), totalMinutes: now - departAt, travelMinutes, waitMinutes },
       warnings,
     };
   }

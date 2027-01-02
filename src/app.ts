@@ -70,7 +70,7 @@ export function createApp(opts: AppOptions) {
 
   const cart = new CartService(carts, opts.places, search);
   const course = new CourseService(cart, opts.places, opts.kakao, opts.travel);
-  const saved = new SavedCourseService(savedCourses);
+  const saved = new SavedCourseService(savedCourses, course);
 
   const app = express();
   app.disable('x-powered-by'); // 서버 종류를 굳이 알리지 않음
