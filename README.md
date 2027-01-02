@@ -221,9 +221,10 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - `start`에 좌표가 없으면 이름으로 카카오에서 찾아요.
 - 순서 정하는 규칙: ① 필수 고정 장소는 반드시 포함 → ② 가능한 많은 장소 포함 → ③ 이동+대기 시간이 가장 짧게 → ④ 같으면 사용자가 정한 순서에 가깝게
 - **이동 시간은 카카오 길찾기**로 구해요: 도보는 카카오맵 도보 경로 조회, 버스·지하철은 카카오맵 대중교통 경로 조회, 자동차는 카카오모빌리티 길찾기(+주차 5분). 추정치로 순서를 정한 뒤 그 순서의 구간만 길찾기로 확인하고 다시 계산해요 (호출 수 절약). 길찾기가 실패하면 그 구간만 직선거리 추정으로 대신하고 `travelFromPrevious.estimated: true`로 알려줘요.
-- **버스·지하철(`transit`)**: 구간마다 가장 빨리 도착하는 경로를 써요. 걷는 게 더 빠른 구간은 걷기로 바꾸고 `travelFromPrevious.mode`가 `"walk"`로 와요.
-  - `travelFromPrevious.transit`: `{ transfers, farePerPerson, steps: [{ type: "walk"/"bus"/"subway", minutes, lines: ["2호선"], from, to }] }`. 걷는 구간, 추정치, 도보·자동차 코스는 `null`이에요. 요금은 코스 비용 합계에 넣지 않아요.
-  - 코스 전체 `directionsUrl`은 장소가 2곳 이상이면 `null`이에요 (카카오맵 대중교통 링크는 경유지를 못 넣음). 구간마다 있는 `stops[].directionsUrl`을 쓰세요.
+- **오래 걷지 않아요**: 취향 조사의 걷기 선호가 적게면 5분, 보통이면 10분, 많이(또는 안 고름)면 15분이 기준이에요 (`walkLimitMinutes`로 와요). 도보 코스라도 걷기가 기준 **이상**인 구간은 버스·지하철로 바꾸고, 그 구간의 `travelFromPrevious.mode`가 `"transit"`으로 와요 (코스의 `transport`는 `"walk"` 그대로). 버스가 걷기보다 느려도 바꿔요. 대중교통 경로를 못 찾거나, 타러 가느라 걷는 시간이 그냥 걷는 것만큼 길면 걷기로 둬요. 기준은 `src/geo.ts`의 `WALK_LIMIT_MINUTES`.
+- **버스·지하철(`transit`)**: 구간마다 가장 빨리 도착하는 경로를 써요. 걷기가 기준보다 짧고 더 빠른 구간은 걷기로 바꾸고 `mode`가 `"walk"`로 와요.
+  - `travelFromPrevious.transit`: `{ transfers, farePerPerson, steps: [{ type: "walk"/"bus"/"subway", minutes, lines: ["2호선"], from, to }] }`. 걷는 구간, 자동차, 추정치는 `null`이에요. 요금은 코스 비용 합계에 넣지 않아요.
+  - 대중교통 구간이 있고 장소가 2곳 이상이면 코스 전체 `directionsUrl`은 `null`이에요 (카카오맵 대중교통 링크는 경유지를 못 넣음). 구간마다 있는 `stops[].directionsUrl`을 쓰세요.
   - 출발 시각을 보낼 수 없는 API라서 그 시각의 막차·배차는 반영되지 않아요.
 - 문 열기 전에 도착하면 기다렸다가 시작해요 (`waitMinutes`). 영업 안 하거나 시간 안에 못 넣는 장소는 `dropped`에 이유와 함께 나와요.
 - 응답: `draftId`(저장할 때 사용), `start`, `stops[]`(순서, 도착·시작·출발 시각, 머무는 시간, 1인 비용, 이전 위치에서의 이동, 지도·구간 길찾기 링크), `directionsUrl`(코스 전체를 카카오맵으로 여는 링크), `dropped[]`, `summary`(총 소요·이동·대기 시간, 1인/2인 비용, 남은 예산), `warnings[]`
@@ -260,7 +261,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - 다섯 값을 **매번 모두** 보내요. 안 고른 건 여러 개는 `[]`, 하나는 `null`.
 - "나중에 하기"면 안 보내도 돼요. 그때 조회하면 `saved: false`와 빈 값이 와요.
 - 응답(조회·저장 같음): `saved`, 위 다섯 값, `updatedAt`
-- 저장하면 검색·상세의 `matchPercent`와 홈 맞춤 추천에 바로 반영돼요. `walking`은 아직 반영하지 않아요.
+- 저장하면 검색·상세의 `matchPercent`와 홈 맞춤 추천에 바로 반영돼요. `walking`은 최적 경로를 만들 때 반영돼요.
 
 ### 에러
 
@@ -287,7 +288,6 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 
 - **예산 기준**: 디자인 홈에 '총 예산 (2인)'으로 확정. 그런데 내 코스의 '예상 총비용'은 1인 가격 합계라 'N원 여유'가 맞지 않아요 → API는 1인·2인을 둘 다 주고, `budget.remaining`은 2인끼리 비교해요
 - **사진**: 카카오는 사진을 안 줘요. 우리 DB `image_url`(직접 찍었거나 허락받은 사진) + 없으면 카테고리별 기본 이미지
-- **취향 일치율**: 지금은 임시 계산식(저장한 취향을 바꾼 태그 중 장소가 가진 비율). 팀에서 정하기
 - **소품샵**: 필터 칩에 없어서 지금은 '체험' 안의 세부 분류(`subCategory`)
 
 ## 5. 지켜야 할 카카오 규칙

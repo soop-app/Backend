@@ -69,7 +69,7 @@ export function createApp(opts: AppOptions) {
   const allowGuest = opts.allowGuest ?? process.env.NODE_ENV !== 'production';
 
   const cart = new CartService(carts, opts.places, search);
-  const course = new CourseService(cart, opts.places, opts.kakao, opts.travel);
+  const course = new CourseService(cart, opts.places, opts.kakao, opts.travel, tastes);
   const saved = new SavedCourseService(savedCourses, course);
 
   const app = express();

@@ -24,7 +24,7 @@ const ACTIVITY: Record<Taste['activities'][number], PlaceTag> = {
 const PLACE: Record<NonNullable<Taste['place']>, PlaceTag | null> = { indoor: '실내', outdoor: '야외', any: null };
 const MOOD: Record<NonNullable<Taste['mood']>, PlaceTag> = { quiet: '조용함', active: '활동적', emotional: '감성' };
 
-/** 걷기 선호(walking)는 장소가 아니라 이동에 관한 것이라 태그로 바꾸지 않음 (#18) */
+/** 걷기 선호(walking)는 장소가 아니라 이동에 관한 것이라 태그로 바꾸지 않음 (#18, geo.ts 의 WALK_LIMIT_MINUTES) */
 export function tasteToTags(t: Taste): PlaceTag[] {
   return [...t.food.map((v) => FOOD[v]), ...t.activities.map((v) => ACTIVITY[v]), t.place && PLACE[t.place], t.mood && MOOD[t.mood]].filter(
     (tag): tag is PlaceTag => tag !== null,

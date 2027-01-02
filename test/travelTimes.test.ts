@@ -124,8 +124,8 @@ describe('KakaoTravelTimes 대중교통', () => {
   });
 
   it('조회해 보니 걷는 게 더 빠르면 도보', async () => {
-    const { c } = client((u) => json(u.pathname.endsWith('walk') ? walkOk(1200, 1000) : transitOk(ride(1800))));
-    expect(await c.leg(A, MID, 'transit')).toMatchObject({ mode: 'walk', minutes: 17 });
+    const { c } = client((u) => json(u.pathname.endsWith('walk') ? walkOk(1000, 840) : transitOk(ride(1800))));
+    expect(await c.leg(A, MID, 'transit')).toMatchObject({ mode: 'walk', minutes: 14 });
   });
 
   it('도보 추정이 더 빨라도 실제 도보가 더 느리면 대중교통', async () => {
@@ -153,6 +153,79 @@ describe('KakaoTravelTimes 대중교통', () => {
     await c.leg(FAR, A, 'transit');
     await c.leg(FAR, A, 'transit');
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('걷기 기준 (도보 코스)', () => {
+  const NEAR = { lat: 37.5536, lng: 127.0557 }; // A 에서 직선 약 1km
+  const FAR = { lat: 37.4979, lng: 127.0276 };
+  const byPath = (walk: unknown, transit: unknown) => client((u) => json(u.pathname.endsWith('walk') ? walk : transit));
+
+  it('15분보다 짧으면 걷기, 딱 15분부터 대중교통 (더 오래 걸려도)', async () => {
+    const ok = byPath(walkOk(1000, 840), transitOk(ride(300)));
+    expect(await ok.c.leg(A, NEAR, 'walk')).toEqual({ minutes: 14, distanceMeters: 1000, estimated: false });
+    expect(ok.calls).toHaveLength(1);
+    const over = byPath(walkOk(1001, 900), transitOk(ride(1500)));
+    expect(await over.c.leg(A, NEAR, 'walk')).toMatchObject({ mode: 'transit', minutes: 25, estimated: false, transit: { farePerPerson: 1550 } });
+  });
+
+  it.each([[5, 'transit'], [10, 'transit'], [11, 'walk'], [15, 'walk']])('걷기 10분인 구간, 기준 %i분 → %s', async (limit, mode) => {
+    const { c } = byPath(walkOk(600, 600), transitOk(ride(1200)));
+    expect((await c.leg(A, NEAR, 'walk', limit)).mode ?? 'walk').toBe(mode);
+  });
+
+  it('타러 가느라 걷는 시간이 그냥 걷는 것만큼 길면 걷기', async () => {
+    const far = ride(700);
+    far.steps[0]!.properties.time = 360;
+    const { c } = byPath(walkOk(380, 360), transitOk(far));
+    expect(await c.leg(A, NEAR, 'walk', 5)).toEqual({ minutes: 6, distanceMeters: 380, estimated: false });
+  });
+
+  it('직선으로도 15분이 넘게 먼 곳은 도보를 조회하지 않음', async () => {
+    const { c, calls } = byPath(walkOk(1, 1), transitOk(ride(1500)));
+    expect((await c.leg(A, FAR, 'walk')).mode).toBe('transit');
+    expect(calls.map((u) => u.pathname)).toEqual(['/v2/routing/publictraffic']);
+  });
+
+  it('대중교통 경로가 없으면 실제 도보 시간으로 걷기', async () => {
+    const { c } = byPath(walkOk(1300, 1200), { status: 'NO_RESULTS' });
+    expect(await c.leg(A, NEAR, 'walk')).toEqual({ minutes: 20, distanceMeters: 1300, estimated: false });
+  });
+
+  it('길찾기가 모두 안 되면 추정도 같은 기준', async () => {
+    const { c } = client(() => json({}, 429));
+    expect(await c.leg(A, FAR, 'walk')).toMatchObject({ mode: 'transit', estimated: true });
+  });
+
+  it('대중교통 코스도 15분을 넘으면 걷기가 더 빨라도 대중교통', async () => {
+    const { c } = byPath(walkOk(1300, 1200), transitOk(ride(1500)));
+    const leg = await c.leg(A, NEAR, 'transit');
+    expect(leg.minutes).toBe(25);
+    expect(leg.mode).toBeUndefined();
+  });
+
+  it('중간에 15분 넘게 걷는 경로는 더 빨라도 피함', async () => {
+    const longWalk = ride(1000, '많이 걷는 길');
+    longWalk.steps[0]!.properties.time = 960;
+    const { c } = byPath(walkOk(1, 1), transitOk(longWalk, ride(1500)));
+    expect((await c.leg(FAR, A, 'transit')).minutes).toBe(25);
+  });
+});
+
+describe('취향 조사의 걷기 선호 → 코스', () => {
+  it.each([['less', 5], ['normal', 10], ['more', 15], [null, 15], [undefined, 15]])('%s → %i분', async (walking, limit) => {
+    const leg = vi.fn(async () => ({ minutes: 7, distanceMeters: 500, estimated: false }));
+    const app = createApp({ places: new InMemoryPlaceRepository(SEED_PLACES), kakao: null, travel: { leg }, rateLimitPerMinute: 10_000 });
+    const as = (r: request.Test) => r.set('X-User-Id', 'walking-user-0001');
+    if (walking !== undefined) await as(request(app).put('/api/me/taste')).send({ food: [], activities: [], place: null, mood: null, walking }).expect(200);
+    await as(request(app).post('/api/cart/items')).send({ placeId: 'db:1' });
+    const made = (await as(request(app).post('/api/courses/optimize')).send({ date: '2026-11-14', startTime: '13:00', transport: 'walk', start: { name: '출발', ...A } })).body;
+    expect(made.walkLimitMinutes).toBe(limit);
+    const saved = (await as(request(app).post('/api/courses')).send({ draftId: made.draftId })).body;
+    // 저장한 뒤 선호를 바꿔도 저장한 코스는 만들 때의 기준으로 다시 계산
+    await as(request(app).put('/api/me/taste')).send({ food: [], activities: [], place: null, mood: null, walking: 'normal' });
+    await as(request(app).get(`/api/courses/${saved.id}`)).expect(200);
+    expect(leg.mock.calls.map((c) => (c as unknown[])[3])).toEqual([limit, limit]);
   });
 });
 

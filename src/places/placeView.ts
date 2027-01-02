@@ -72,8 +72,8 @@ export function kakaoMapUrl(name: string, at: LatLng): string {
 }
 
 /**
- * 취향 일치율(임시 계산식): 내 취향 태그 중 이 장소가 가진 태그 비율
- * 취향 조사(로그인 후)가 생기면 계산식을 다시 정합니다.
+ * 취향 일치율: 내 취향 태그 중 이 장소가 가진 태그 비율 (#23, 2027-01-02 이 방식으로 유지)
+ * 취향이나 장소 태그가 없으면 null
  */
 export function matchPercent(placeTags: string[], tasteTags: string[]): number | null {
   if (tasteTags.length === 0 || placeTags.length === 0) return null;

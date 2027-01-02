@@ -37,6 +37,18 @@ describe('코스 전체 길찾기 링크', () => {
     expect(two.warnings.join(' ')).toMatch(/막차/);
   });
 
+  it('도보 코스에 15분 넘는 구간이 있으면 그 구간만 대중교통', async () => {
+    const app = appWith();
+    for (const placeId of ['db:1', 'db:3']) await request(app).post('/api/cart/items').set('X-User-Id', USER).send({ placeId });
+    const { body } = await request(app).post('/api/courses/optimize').set('X-User-Id', USER)
+      .send({ date: '2026-11-14', startTime: '13:00', transport: 'walk', start: { name: '강남역', lat: 37.4979, lng: 127.0276 } });
+    expect(body.transport).toBe('walk');
+    expect(body.stops.map((s: { travelFromPrevious: { mode: string } }) => s.travelFromPrevious.mode)).toEqual(['transit', 'walk']);
+    expect(body.stops[0].directionsUrl).toContain('/link/by/traffic/');
+    expect(body.stops[1].directionsUrl).toContain('/link/from/');
+    expect(body.directionsUrl).toBeNull();
+  });
+
   it('이름의 쉼표·슬래시가 링크를 깨뜨리지 않음', () => {
     expect(decodeURIComponent(kakaoLinkPoint('A,B/C 카페', { lat: 1, lng: 2 }))).toBe('A B C 카페,1,2');
     expect(decodeURIComponent(kakaoLinkPoint(',/', { lat: 1, lng: 2 }))).toBe('장소,1,2');

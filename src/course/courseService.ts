@@ -6,7 +6,8 @@ import { kakaoLinkPoint, kakaoMapUrl } from '../places/placeView.js';
 import { estimatedTravelTimes, type Leg, type TransitRoute, type TravelTimes } from '../routing/travelTimes.js';
 import { dayOfWeek, formatMinutes, parseHHmm } from '../time.js';
 import type { Category, LatLng, Transport } from '../types.js';
-import { estimateTravel } from '../geo.js';
+import { DEFAULT_WALK_LIMIT, estimateLeg, WALK_LIMIT_MINUTES } from '../geo.js';
+import type { TasteRepository } from '../taste/tasteRepository.js';
 import { earliestStart, optimizeRoute, RouteNotPossibleError, type RoutePlace } from './optimizeRoute.js';
 
 export interface OptimizeRequest {
@@ -42,7 +43,7 @@ export interface CourseStop {
   costPerPerson: number | null;
   priceVerified: boolean;
   hoursVerified: boolean;
-  /** mode: 대중교통 코스라도 걷는 게 빠른 구간은 'walk'. transit: 버스·지하철 노선 안내 (없으면 null) */
+  /** mode: 이 구간에서 실제로 쓰는 수단. 도보 코스라도 오래 걷는 구간은 'transit', 대중교통 코스라도 걷는 게 빠른 구간은 'walk'. transit: 버스·지하철 노선 안내 (없으면 null) */
   travelFromPrevious: {
     mode: Transport;
     minutes: number;
@@ -58,11 +59,13 @@ export interface CourseStop {
 export interface CourseResult {
   date: string;
   transport: Transport;
+  /** 이 시간(분) 이상 걷는 구간은 대중교통으로 바꿈. 걷기 선호에 따라 5·10·15 */
+  walkLimitMinutes: number;
   start: { name: string; lat: number; lng: number; departAt: string };
   stops: CourseStop[];
   /**
    * 코스 전체를 카카오맵 길찾기로 여는 링크 ('지도 앱으로 길찾기')
-   * 카카오맵 대중교통 링크는 경유지를 못 넣어서, 대중교통으로 2곳 이상 가면 null → stops[].directionsUrl 사용
+   * 카카오맵 대중교통 링크는 경유지를 못 넣어서, 대중교통 구간이 있고 2곳 이상 가면 null → stops[].directionsUrl 사용
    */
   directionsUrl: string | null;
   dropped: Array<{ placeId: string; name: string; reason: string }>;
@@ -104,12 +107,12 @@ const travelView = (leg: Leg, transport: Transport): CourseStop['travelFromPrevi
 });
 
 const legUrl = (transport: Transport, mode: Transport, from: LatLng & { name: string }, to: LatLng & { name: string }) =>
-  transport === 'transit' ? wholeRoute(mode, [from, to]) : directions(from, to);
+  mode === transport && mode !== 'transit' ? directions(from, to) : wholeRoute(mode, [from, to]);
 
-const courseUrl = (transport: Transport, start: LatLng & { name: string }, stops: CourseStop[]) =>
-  transport === 'transit' && stops.length > 1
+const courseUrl = (start: LatLng & { name: string }, stops: CourseStop[]) =>
+  stops.length > 1 && stops.some((s) => s.travelFromPrevious.mode === 'transit')
     ? null
-    : wholeRoute(stops.length === 1 ? stops[0]!.travelFromPrevious.mode : transport, [start, ...stops]);
+    : wholeRoute(stops[0]!.travelFromPrevious.mode, [start, ...stops]);
 
 function warningsFor(stops: CourseStop[], costForTwo: number, budgetMax: number | null): string[] {
   const warnings: string[] = [];
@@ -135,6 +138,7 @@ export class CourseService {
     private readonly places: PlaceRepository,
     private readonly kakao: KakaoPlaces | null,
     private readonly travel: TravelTimes = estimatedTravelTimes,
+    private readonly tastes: Pick<TasteRepository, 'get'> | null = null,
   ) {}
 
   /** 길찾기로 구한 구간을 기억해 두고, 아직 모르는 구간은 직선거리 추정으로 */
@@ -147,7 +151,7 @@ export class CourseService {
         ...base,
         travel: (fromId, from, to) =>
           known.get(keyOf(fromId, to.placeId)) ?? {
-            ...estimateTravel(from, to, base.transport),
+            ...estimateLeg(from, to, base.transport, base.walkLimit),
             estimated: true,
           },
       });
@@ -163,7 +167,7 @@ export class CourseService {
         }
         if (missing.length === 0) return plan;
         const legs = await Promise.all(
-          missing.map(([a, b]) => this.travel.leg(pointOf(a), pointOf(b), base.transport)),
+          missing.map(([a, b]) => this.travel.leg(pointOf(a), pointOf(b), base.transport, base.walkLimit)),
         );
         missing.forEach(([a, b], i) => known.set(keyOf(a, b), legs[i]!));
       }
@@ -181,6 +185,8 @@ export class CourseService {
       throw new ConflictError('START_REQUIRED', '출발 위치가 없어요. 코스 설정에서 출발 위치를 먼저 정해 주세요.');
     }
     const transport = req.transport ?? saved.transport;
+    const walking = (await this.tastes?.get(req.userId))?.taste.walking;
+    const walkLimit = walking ? WALK_LIMIT_MINUTES[walking] : DEFAULT_WALK_LIMIT;
     // 예산은 둘 중 하나라도 보내면 보낸 값만 사용 (저장된 값과 섞여 최소 > 최대가 되지 않게)
     const budget = req.budgetMin === undefined && req.budgetMax === undefined ? saved : req;
     const budgetMin = budget.budgetMin ?? null;
@@ -214,6 +220,7 @@ export class CourseService {
         startMinutes: req.startMinutes,
         endMinutes: req.endMinutes,
         transport,
+        walkLimit,
         places: routePlaces,
       })();
     } catch (e) {
@@ -263,9 +270,10 @@ export class CourseService {
     return {
       date: req.date,
       transport,
+      walkLimitMinutes: walkLimit,
       start: { ...start, departAt: formatMinutes(req.startMinutes) },
       stops,
-      directionsUrl: courseUrl(transport, start, stops),
+      directionsUrl: courseUrl(start, stops),
       dropped: plan.dropped.map((d) => ({ placeId: d.place.placeId, name: d.place.name, reason: d.reason })),
       summary: {
         startAt: formatMinutes(req.startMinutes),
@@ -295,7 +303,7 @@ export class CourseService {
     const travel = source === 'live' ? this.travel : estimatedTravelTimes;
     const points = [start, ...course.stops];
     const [legs, hours] = await Promise.all([
-      Promise.all(course.stops.map((s, i) => travel.leg(points[i]!, s, transport))),
+      Promise.all(course.stops.map((s, i) => travel.leg(points[i]!, s, transport, course.walkLimitMinutes))),
       Promise.all(
         course.stops.map(async (s) => {
           const m = /^db:(\d+)$/.exec(s.placeId);
@@ -334,7 +342,7 @@ export class CourseService {
     return {
       ...course,
       stops,
-      directionsUrl: courseUrl(transport, start, stops),
+      directionsUrl: courseUrl(start, stops),
       summary: { ...course.summary, endAt: formatMinutes(now), totalMinutes: now - departAt, travelMinutes, waitMinutes },
       warnings,
     };

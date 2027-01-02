@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { estimateTravel } from '../geo.js';
+import { distanceMeters, estimateLeg, estimateTravel, DEFAULT_WALK_LIMIT, WALK_METERS_PER_MINUTE } from '../geo.js';
 import type { LatLng, Transport } from '../types.js';
 
 /** 두 지점 사이 이동 정보 */
@@ -8,8 +8,8 @@ export interface Leg {
   distanceMeters: number;
   /** true = 길찾기 API 대신 직선거리로 추정한 값 */
   estimated: boolean;
-  /** 대중교통을 골랐지만 걷는 게 더 빠른 구간이면 'walk'. 없으면 고른 이동수단 그대로 */
-  mode?: 'walk';
+  /** 고른 이동수단과 다른 수단을 쓰는 구간이면 그 수단 (예: 도보 코스의 먼 구간은 'transit'). 없으면 고른 그대로 */
+  mode?: Transport;
   /** 버스·지하철을 타는 구간의 노선 안내 (추정치면 없음) */
   transit?: TransitRoute;
 }
@@ -32,13 +32,14 @@ export interface TransitRoute {
 
 /** 이동 시간 계산기. 길찾기 API 가 없거나 실패하면 직선거리 추정으로 대신함 */
 export interface TravelTimes {
-  leg(from: LatLng, to: LatLng, mode: Transport): Promise<Leg>;
+  /** walkLimit: 이 시간(분) 이상 걷는 구간은 대중교통으로 바꿈 */
+  leg(from: LatLng, to: LatLng, mode: Transport, walkLimit?: number): Promise<Leg>;
 }
 
 /** 길찾기 API 없이 직선거리로만 추정 */
 export const estimatedTravelTimes: TravelTimes = {
-  async leg(from, to, mode) {
-    return { ...estimateTravel(from, to, mode), estimated: true };
+  async leg(from, to, mode, walkLimit) {
+    return { ...estimateLeg(from, to, mode, walkLimit), estimated: true };
   },
 };
 
@@ -69,39 +70,59 @@ export class KakaoTravelTimes implements TravelTimes {
     if (!restApiKey) throw new Error('KAKAO_REST_API_KEY 가 비어 있습니다.');
   }
 
-  async leg(from: LatLng, to: LatLng, mode: Transport): Promise<Leg> {
-    if (mode === 'transit') return this.transitLeg(from, to);
+  async leg(from: LatLng, to: LatLng, mode: Transport, walkLimit: number = DEFAULT_WALK_LIMIT): Promise<Leg> {
+    if (mode !== 'car') return this.walkOrRide(from, to, mode, walkLimit);
     try {
-      const real = mode === 'walk' ? await this.walk(from, to) : await this.car(from, to);
-      return { ...real, estimated: false };
+      return { ...(await this.car(from, to)), estimated: false };
     } catch (e) {
       this.onFallback((e as Error).message);
       return { ...estimateTravel(from, to, mode), estimated: true };
     }
   }
 
-  /** 대중교통 구간. 걷는 게 더 빠르면 도보로 바꿈 */
-  private async transitLeg(from: LatLng, to: LatLng): Promise<Leg> {
-    const walkLeg = async (): Promise<Leg> => ({ ...(await this.leg(from, to, 'walk')), mode: 'walk' });
-    const guess = estimateTravel(from, to, 'transit');
-    if (guess.mode === 'walk') return walkLeg(); // 가까운 곳은 대중교통을 조회하지 않음 (호출 수 절약)
+  /**
+   * 도보·대중교통 코스의 한 구간
+   * - 걷기가 walkLimit 분 이상이면 대중교통 (대중교통이 더 오래 걸려도)
+   *   단, 정류장까지 걷는 시간이 그냥 걷는 시간만큼 길면 바꾸지 않음
+   * - 대중교통 코스는 그 안에서도 대중교통이 더 빠르면 대중교통
+   * - 대중교통 경로를 못 구하면: 도보 코스는 그냥 걷기, 대중교통 코스는 추정치
+   */
+  private async walkOrRide(from: LatLng, to: LatLng, transport: 'walk' | 'transit', walkLimit: number): Promise<Leg> {
+    const as = (leg: Leg, mode: 'walk' | 'transit'): Leg => (mode === transport ? leg : { ...leg, mode });
+    // 직선으로 걸어도 15분이 넘게 먼 곳은 도보를 조회하지 않음 (호출 수 절약)
+    const tooFar = distanceMeters(from, to) >= DEFAULT_WALK_LIMIT * WALK_METERS_PER_MINUTE;
+    const walk = tooFar ? null : await this.walkLeg(from, to);
+    const canWalk = walk !== null && walk.minutes < walkLimit;
+    if (canWalk && (transport === 'walk' || walk.minutes <= estimateTravel(from, to, 'transit').minutes)) return as(walk, 'walk');
 
     let ride: Leg;
     try {
-      const real = await this.transit(from, to);
-      if (!real) return { minutes: 0, distanceMeters: 0, estimated: false, mode: 'walk' };
-      ride = { ...real, estimated: false };
+      ride = { ...(await this.transit(from, to, walkLimit)), estimated: false };
     } catch (e) {
       this.onFallback((e as Error).message);
-      return { ...guess, estimated: true };
+      if (canWalk) return as(walk, 'walk');
+      if (transport === 'walk') {
+        const onFoot = walk ?? (await this.walkLeg(from, to));
+        if (!onFoot.estimated) return onFoot;
+      }
+      return { ...estimateLeg(from, to, transport, walkLimit), estimated: true };
     }
-    if (estimateTravel(from, to, 'walk').minutes > ride.minutes) return ride;
-    const walk = await walkLeg();
-    return walk.minutes <= ride.minutes ? walk : ride;
+    const walkInRide = ride.transit!.steps.reduce((sum, s) => sum + (s.type === 'walk' ? s.minutes : 0), 0);
+    if (walk && (walkInRide >= walk.minutes || (canWalk && walk.minutes <= ride.minutes))) return as(walk, 'walk');
+    return as(ride, 'transit');
   }
 
-  /** 가장 빨리 도착하는 경로. 출발지와 도착지가 같으면 null */
-  private async transit(from: LatLng, to: LatLng) {
+  private async walkLeg(from: LatLng, to: LatLng): Promise<Leg> {
+    try {
+      return { ...(await this.walk(from, to)), estimated: false };
+    } catch (e) {
+      this.onFallback((e as Error).message);
+      return { ...estimateTravel(from, to, 'walk'), estimated: true };
+    }
+  }
+
+  /** 가장 빨리 도착하는 경로. 중간에 오래 걷는 경로는 다른 경로가 없을 때만 */
+  private async transit(from: LatLng, to: LatLng, walkLimit: number) {
     const params = new URLSearchParams({
       start_x: String(from.lng),
       start_y: String(from.lat),
@@ -111,9 +132,9 @@ export class KakaoTravelTimes implements TravelTimes {
     const body = transitSchema.safeParse(await this.get(`https://dapi.kakao.com/v2/routing/publictraffic?${params}`));
     if (!body.success) throw new Error('대중교통 경로 응답 형식이 예상과 달라요.');
     const { status, routes } = body.data;
-    if (status === 'EQUAL_POINTS') return null;
     if (status !== 'OK' || !routes?.length) throw new Error(`대중교통 경로 없음 (${status})`);
-    const best = routes.reduce((a, b) => (b.properties.totalTime < a.properties.totalTime ? b : a));
+    const shortWalks = routes.filter((r) => r.steps.every(({ properties: p }) => p.type !== 'WALKING' || p.time < walkLimit * 60));
+    const best = (shortWalks.length > 0 ? shortWalks : routes).reduce((a, b) => (b.properties.totalTime < a.properties.totalTime ? b : a));
     return {
       minutes: Math.ceil(best.properties.totalTime / 60),
       distanceMeters: Math.round(best.properties.totalDistance),

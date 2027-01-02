@@ -1,4 +1,4 @@
-import { estimateTravel } from '../geo.js';
+import { estimateLeg } from '../geo.js';
 import type { Leg } from '../routing/travelTimes.js';
 import { isOpenDuring, parseHHmm } from '../time.js';
 import type { LatLng, OpeningHours, Transport } from '../types.js';
@@ -21,6 +21,7 @@ export interface RouteInput {
   startMinutes: number; // 출발 시각 (자정부터 분)
   endMinutes?: number; // 이 시각까지 끝나야 함 (없으면 제한 없음, 단 자정 전)
   transport: Transport;
+  walkLimit?: number; // 이 시간(분) 이상 걷는 구간은 대중교통 (없으면 기본값)
   places: RoutePlace[];
   /**
    * 두 지점 사이 이동 정보. fromId 는 'start' 또는 장소 id.
@@ -72,7 +73,7 @@ export function earliestStart(hours: OpeningHours[] | null, day: number, arrive:
 function simulate(order: RoutePlace[], input: RouteInput): Omit<RoutePlan, 'dropped'> | null {
   const limit = Math.min(input.endMinutes ?? DAY_END, DAY_END);
   const travelOf =
-    input.travel ?? ((_id: string, from: LatLng, to: RoutePlace) => ({ ...estimateTravel(from, to, input.transport), estimated: true }));
+    input.travel ?? ((_id: string, from: LatLng, to: RoutePlace) => ({ ...estimateLeg(from, to, input.transport, input.walkLimit), estimated: true }));
   let atId = 'start';
   let at: LatLng = input.start;
   let now = input.startMinutes;

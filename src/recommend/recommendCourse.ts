@@ -1,4 +1,4 @@
-import { distanceMeters, estimateTravel } from '../geo.js';
+import { distanceMeters, estimateLeg } from '../geo.js';
 import type { KakaoLocalClient, KakaoPlace } from '../kakao/kakaoLocalClient.js';
 import type { PlaceRepository } from '../places/placeRepository.js';
 import { formatMinutes, isOpenDuring } from '../time.js';
@@ -180,7 +180,7 @@ export async function recommendCourse(req: CourseRequest, deps: RecommendDeps): 
 
   const evaluate = (c: Candidate) => {
     if (used.has(c.key)) return null;
-    const travel: ReturnType<typeof estimateTravel> = prev ? estimateTravel(prev, c, req.transport) : { minutes: 0, distanceMeters: 0 };
+    const travel: ReturnType<typeof estimateLeg> = prev ? estimateLeg(prev, c, req.transport) : { minutes: 0, distanceMeters: 0 };
     const arrive = now + travel.minutes;
     const leave = arrive + c.stayMinutes;
     if (leave > req.endMinutes) return null;
