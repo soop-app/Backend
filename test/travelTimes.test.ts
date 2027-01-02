@@ -161,17 +161,28 @@ describe('걷기 기준 (도보 코스)', () => {
   const FAR = { lat: 37.4979, lng: 127.0276 };
   const byPath = (walk: unknown, transit: unknown) => client((u) => json(u.pathname.endsWith('walk') ? walk : transit));
 
-  it('15분보다 짧으면 걷기, 딱 15분부터 대중교통 (더 오래 걸려도)', async () => {
+  it('15분보다 짧으면 걷기, 딱 15분부터 대중교통 (5분까지는 더 걸려도)', async () => {
     const ok = byPath(walkOk(1000, 840), transitOk(ride(300)));
     expect(await ok.c.leg(A, NEAR, 'walk')).toEqual({ minutes: 14, distanceMeters: 1000, estimated: false });
     expect(ok.calls).toHaveLength(1);
-    const over = byPath(walkOk(1001, 900), transitOk(ride(1500)));
-    expect(await over.c.leg(A, NEAR, 'walk')).toMatchObject({ mode: 'transit', minutes: 25, estimated: false, transit: { farePerPerson: 1550 } });
+    const over = byPath(walkOk(1001, 900), transitOk(ride(1200)));
+    expect(await over.c.leg(A, NEAR, 'walk')).toMatchObject({ mode: 'transit', minutes: 20, estimated: false, transit: { farePerPerson: 1550 } });
   });
 
   it.each([[5, 'transit'], [10, 'transit'], [11, 'walk'], [15, 'walk']])('걷기 10분인 구간, 기준 %i분 → %s', async (limit, mode) => {
-    const { c } = byPath(walkOk(600, 600), transitOk(ride(1200)));
+    const { c } = byPath(walkOk(600, 600), transitOk(ride(900)));
     expect((await c.leg(A, NEAR, 'walk', limit)).mode ?? 'walk').toBe(mode);
+  });
+
+  it.each([['walk', 5], ['walk', 15], ['transit', 5]] as const)('%s 코스, 기준 %i분: 대중교통이 걷기보다 5분 넘게 더 걸리면 걷기', async (transport, limit) => {
+    const { c } = byPath(walkOk(1300, 1200), transitOk(ride(1560)));
+    expect((await c.leg(A, NEAR, transport, limit)).minutes).toBe(20);
+  });
+
+  it('먼 곳도 대중교통이 걷기보다 5분 넘게 더 걸리면 걷기', async () => {
+    const { c, calls } = byPath(walkOk(8000, 6000), transitOk(ride(7200)));
+    expect(await c.leg(A, FAR, 'walk')).toEqual({ minutes: 100, distanceMeters: 8000, estimated: false });
+    expect(calls).toHaveLength(2);
   });
 
   it('타러 가느라 걷는 시간이 그냥 걷는 것만큼 길면 걷기', async () => {

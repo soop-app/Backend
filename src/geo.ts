@@ -37,10 +37,12 @@ export function estimateTravel(a: LatLng, b: LatLng, mode: Transport): { distanc
 export const WALK_LIMIT_MINUTES = { less: 5, normal: 10, more: 15 } as const;
 /** 걷기 선호를 고르지 않은 사람의 기준 */
 export const DEFAULT_WALK_LIMIT = WALK_LIMIT_MINUTES.more;
+/** 대중교통이 걷기보다 이 시간(분) 넘게 더 걸리면 기준을 넘어도 걷게 함 */
+export const MAX_RIDE_DELAY_MINUTES = 5;
 
 /**
  * 코스의 한 구간을 추정. 고른 이동수단과 실제로 쓰는 수단이 다르면 mode 를 함께 돌려줌
- * - 도보·대중교통 코스: walkLimit 분 이상 걸으면 대중교통
+ * - 도보·대중교통 코스: walkLimit 분 이상 걸으면 대중교통 (걷기보다 MAX_RIDE_DELAY_MINUTES 넘게 더 걸리면 걷기)
  * - 대중교통 코스: 그 안에서는 걷는 게 더 빠르거나 같으면 도보
  * 길찾기 API 를 쓸 수 없을 때와, 방문 순서를 처음 정할 때 사용
  */
@@ -53,6 +55,7 @@ export function estimateLeg(
   if (transport === 'car') return estimateTravel(a, b, 'car');
   const walk = estimateTravel(a, b, 'walk');
   const ride = estimateTravel(a, b, 'transit');
-  const mode = walk.minutes >= walkLimit || (transport === 'transit' && ride.minutes < walk.minutes) ? 'transit' : 'walk';
+  const worthRiding = ride.minutes <= walk.minutes + MAX_RIDE_DELAY_MINUTES;
+  const mode = (walk.minutes >= walkLimit && worthRiding) || (transport === 'transit' && ride.minutes < walk.minutes) ? 'transit' : 'walk';
   return { ...(mode === 'walk' ? walk : ride), ...(mode !== transport && { mode }) };
 }

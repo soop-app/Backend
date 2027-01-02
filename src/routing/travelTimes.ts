@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { distanceMeters, estimateLeg, estimateTravel, DEFAULT_WALK_LIMIT, WALK_METERS_PER_MINUTE } from '../geo.js';
+import { distanceMeters, estimateLeg, estimateTravel, DEFAULT_WALK_LIMIT, MAX_RIDE_DELAY_MINUTES, WALK_METERS_PER_MINUTE } from '../geo.js';
 import type { LatLng, Transport } from '../types.js';
 
 /** 두 지점 사이 이동 정보 */
@@ -82,8 +82,8 @@ export class KakaoTravelTimes implements TravelTimes {
 
   /**
    * 도보·대중교통 코스의 한 구간
-   * - 걷기가 walkLimit 분 이상이면 대중교통 (대중교통이 더 오래 걸려도)
-   *   단, 정류장까지 걷는 시간이 그냥 걷는 시간만큼 길면 바꾸지 않음
+   * - 걷기가 walkLimit 분 이상이면 대중교통 (대중교통이 조금 더 오래 걸려도)
+   *   단, 걷기보다 MAX_RIDE_DELAY_MINUTES 넘게 더 걸리거나 정류장까지 걷는 시간이 그냥 걷는 시간만큼 길면 걷기
    * - 대중교통 코스는 그 안에서도 대중교통이 더 빠르면 대중교통
    * - 대중교통 경로를 못 구하면: 도보 코스는 그냥 걷기, 대중교통 코스는 추정치
    */
@@ -102,13 +102,18 @@ export class KakaoTravelTimes implements TravelTimes {
       this.onFallback((e as Error).message);
       if (canWalk) return as(walk, 'walk');
       if (transport === 'walk') {
-        const onFoot = walk ?? (await this.walkLeg(from, to));
-        if (!onFoot.estimated) return onFoot;
+        const real = walk ?? (await this.walkLeg(from, to));
+        if (!real.estimated) return real;
       }
       return { ...estimateLeg(from, to, transport, walkLimit), estimated: true };
     }
+    // 먼 곳이라 도보를 건너뛰었는데 대중교통이 걷기만큼 오래 걸릴 것 같으면 이제 조회
+    const onFoot = walk ?? (ride.minutes > estimateTravel(from, to, 'walk').minutes ? await this.walkLeg(from, to) : null);
     const walkInRide = ride.transit!.steps.reduce((sum, s) => sum + (s.type === 'walk' ? s.minutes : 0), 0);
-    if (walk && (walkInRide >= walk.minutes || (canWalk && walk.minutes <= ride.minutes))) return as(walk, 'walk');
+    if (onFoot) {
+      const tooSlow = ride.minutes > onFoot.minutes + MAX_RIDE_DELAY_MINUTES;
+      if (tooSlow || walkInRide >= onFoot.minutes || (canWalk && onFoot.minutes <= ride.minutes)) return as(onFoot, 'walk');
+    }
     return as(ride, 'transit');
   }
 

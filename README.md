@@ -221,7 +221,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - `start`에 좌표가 없으면 이름으로 카카오에서 찾아요.
 - 순서 정하는 규칙: ① 필수 고정 장소는 반드시 포함 → ② 가능한 많은 장소 포함 → ③ 이동+대기 시간이 가장 짧게 → ④ 같으면 사용자가 정한 순서에 가깝게
 - **이동 시간은 카카오 길찾기**로 구해요: 도보는 카카오맵 도보 경로 조회, 버스·지하철은 카카오맵 대중교통 경로 조회, 자동차는 카카오모빌리티 길찾기(+주차 5분). 추정치로 순서를 정한 뒤 그 순서의 구간만 길찾기로 확인하고 다시 계산해요 (호출 수 절약). 길찾기가 실패하면 그 구간만 직선거리 추정으로 대신하고 `travelFromPrevious.estimated: true`로 알려줘요.
-- **오래 걷지 않아요**: 취향 조사의 걷기 선호가 적게면 5분, 보통이면 10분, 많이(또는 안 고름)면 15분이 기준이에요 (`walkLimitMinutes`로 와요). 도보 코스라도 걷기가 기준 **이상**인 구간은 버스·지하철로 바꾸고, 그 구간의 `travelFromPrevious.mode`가 `"transit"`으로 와요 (코스의 `transport`는 `"walk"` 그대로). 버스가 걷기보다 느려도 바꿔요. 대중교통 경로를 못 찾거나, 타러 가느라 걷는 시간이 그냥 걷는 것만큼 길면 걷기로 둬요. 기준은 `src/geo.ts`의 `WALK_LIMIT_MINUTES`.
+- **오래 걷지 않아요**: 취향 조사의 걷기 선호가 적게면 5분, 보통이면 10분, 많이(또는 안 고름)면 15분이 기준이에요 (`walkLimitMinutes`로 와요). 도보 코스라도 걷기가 기준 **이상**인 구간은 버스·지하철로 바꾸고, 그 구간의 `travelFromPrevious.mode`가 `"transit"`으로 와요 (코스의 `transport`는 `"walk"` 그대로). 버스가 걷기보다 조금 느려도 바꾸지만, **5분 넘게 더 걸리면 그냥 걸어요.** 대중교통 경로를 못 찾거나, 타러 가느라 걷는 시간이 그냥 걷는 것만큼 길면 걷기로 둬요. 기준은 `src/geo.ts`의 `WALK_LIMIT_MINUTES`.
 - **버스·지하철(`transit`)**: 구간마다 가장 빨리 도착하는 경로를 써요. 걷기가 기준보다 짧고 더 빠른 구간은 걷기로 바꾸고 `mode`가 `"walk"`로 와요.
   - `travelFromPrevious.transit`: `{ transfers, farePerPerson, steps: [{ type: "walk"/"bus"/"subway", minutes, lines: ["2호선"], from, to }] }`. 걷는 구간, 자동차, 추정치는 `null`이에요. 요금은 코스 비용 합계에 넣지 않아요.
   - 대중교통 구간이 있고 장소가 2곳 이상이면 코스 전체 `directionsUrl`은 `null`이에요 (카카오맵 대중교통 링크는 경유지를 못 넣음). 구간마다 있는 `stops[].directionsUrl`을 쓰세요.
