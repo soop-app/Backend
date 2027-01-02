@@ -145,7 +145,7 @@ describe.each([['메모리', () => appWith()], ...(pool ? [['PostgreSQL', () => 
       const { token } = (await google(app, { idToken: await make('google'), guestId })).body;
       const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
       expect((await auth(request(app).get('/api/cart'))).body.count).toBe(1);
-      expect((await auth(request(app).delete('/api/me')).send({ kakaoAccessToken: 'someone' })).body).toEqual({ deleted: true, kakaoUnlinked: false });
+      expect((await auth(request(app).delete('/api/me')).send({ kakaoAccessToken: 'someone' })).body).toEqual({ deleted: true, kakaoUnlinked: false, appleUnlinked: false });
       expect(kakaoLogin.unlink).not.toHaveBeenCalled();
       expect((await auth(request(app).get('/api/me'))).status).toBe(401);
     });

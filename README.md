@@ -109,9 +109,18 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - **Google 은 액세스 토큰이 아니라 ID 토큰**을 보내요. 서버의 `GOOGLE_CLIENT_IDS`에 그 토큰의 `aud`가 있어야 해요.
 - **Apple 은 이름을 첫 로그인 때 앱에만 줘요.** 그때 `name`으로 같이 보내지 않으면 다시 받을 수 없어요. 서버의 `APPLE_CLIENT_IDS`에는 iOS 앱의 Bundle ID 를 넣어요.
 - 같은 사람이라도 로그인 방법이 다르면 서로 다른 회원이에요. 이메일이 같아도 합치지 않아요.
-- 아직 안 한 것: Apple 회원이 탈퇴할 때 Apple 쪽 연결 끊기 (#38, 개발자 계정의 키가 필요), `nonce` 확인.
+- 아직 안 한 것: `nonce` 확인.
 
-**회원 탈퇴 `DELETE /api/me`**: 카카오 회원은 본문에 `{ "kakaoAccessToken": "..." }`를 같이 보내면 카카오 연결도 끊어요. 응답 `{ "deleted": true, "kakaoUnlinked": true }`. 연결 끊기에 실패해도 우리 데이터는 지워져요.
+**회원 탈퇴 `DELETE /api/me`**: 본문은 모두 선택이에요. 연결 끊기에 실패해도 우리 데이터는 지워져요.
+```json
+{ "kakaoAccessToken": "카카오 회원일 때", "appleAuthorizationCode": "Apple 회원일 때" }
+```
+응답 `{ "deleted": true, "kakaoUnlinked": false, "appleUnlinked": true }` (끊은 쪽만 `true`)
+- **카카오 회원:** 카카오 액세스 토큰을 보내면 카카오 연결도 끊어요.
+- **Apple 회원 (#48):** 앱이 탈퇴 직전에 **Apple 로그인을 한 번 더 해서 받은 `authorizationCode`**를 보내요. 이 코드는 5분 안에 한 번만 쓸 수 있어서, 로그인할 때 받은 코드를 저장해 두었다 쓰면 안 돼요. Apple 은 계정을 삭제할 때 이 연결 끊기를 하라고 안내해요.
+  - 서버는 코드를 Apple 토큰으로 바꾼 뒤, 그 토큰의 회원이 탈퇴하는 회원과 같을 때만 연결을 끊어요.
+  - 서버에 `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`(유료 개발자 계정에서 만든 Sign in with Apple 키)가 없으면 우리 데이터만 지우고 `appleUnlinked: false`예요.
+  - 요청은 `APPLE_CLIENT_IDS`의 **첫 번째 값**(실제 앱 Bundle ID)으로 해요. Expo Go(`host.exp.Exponent`)에서 받은 코드로는 끊을 수 없어요.
 
 **새 테이블을 만들 때:** `user_id`가 있으면 `src/auth/postgresAccountRepository.ts`의 `USER_DATA_TABLES`에도 넣어요. 빠뜨리면 DB 테스트가 실패해서 알려줘요.
 
@@ -341,7 +350,7 @@ src/routes/                   주소별 요청 검증 (places, cart, courses, co
 src/places/placeSearch.ts     장소 검색·상세 (우리 DB + 카카오)
 src/places/placeView.ts       화면에 내려주는 장소 모양
 src/cart/                     장바구니 (메모리 / PostgreSQL)
-src/auth/                     회원·로그인 상태·카카오/Google/Apple 로그인
+src/auth/                     회원·로그인 상태·카카오/Google/Apple 로그인, Apple 탈퇴 연결 끊기
 src/taste/                    취향 조사 (메모리 / PostgreSQL)
 src/saved/                    저장한 코스 (메모리 / PostgreSQL)
 src/course/optimizeRoute.ts   방문 순서 최적화
@@ -358,7 +367,8 @@ src/time.ts, src/geo.ts       시간·거리 계산
 - [x] 장소 검색·상세, 장바구니, 경로 최적화 (v0.2)
 - [x] 코스 저장·조회·삭제
 - [x] 카카오·Google·Apple 로그인, 회원 탈퇴, 취향 조사 저장
-- [ ] Google·Apple 로그인을 실제 계정으로 확인 (클라이언트 ID·애플 유료 개발자 계정 필요), Apple 탈퇴 때 연결 끊기
+- [x] Apple 탈퇴 때 연결 끊기 (#48, 가짜 Apple 서버로만 확인)
+- [ ] Google·Apple 로그인·Apple 연결 끊기를 실제 계정으로 확인 (클라이언트 ID·애플 유료 개발자 계정 필요, #35)
 - [x] 지역 목록, 브레이크 타임, 장소 입력 양식·한 번에 넣기
 - [ ] 실제 장소 조사해서 넣기 (직접 확인한 가격·영업시간·사진)
 - [x] 이동 시간을 카카오 길찾기(도보·자동차·버스·지하철)로 (실패 시 추정)

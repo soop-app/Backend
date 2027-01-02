@@ -33,7 +33,12 @@ const view = (s: SavedTaste | null) => ({
   updatedAt: s?.updatedAt ?? null,
 });
 
-const withdrawSchema = z.object({ kakaoAccessToken: kakaoToken.optional() }).strict();
+/** Apple 이 앱에 준 authorizationCode (한 번만 쓸 수 있고 5분 안에 써야 함) */
+const appleCode = z
+  .string({ error: 'appleAuthorizationCode는 글자여야 해요' })
+  .regex(/^[\x21-\x7e]{1,1024}$/, { error: 'appleAuthorizationCode 형식이 올바르지 않아요' });
+
+const withdrawSchema = z.object({ kakaoAccessToken: kakaoToken.optional(), appleAuthorizationCode: appleCode.optional() }).strict();
 
 /** 내 정보: 회원 정보·탈퇴(로그인 필요), 취향 */
 export function meRouter(tastes: TasteRepository, auth: AuthService): Router {
@@ -45,13 +50,13 @@ export function meRouter(tastes: TasteRepository, auth: AuthService): Router {
     res.json(userView(login.user));
   });
 
-  /** 회원 탈퇴: 우리 서버의 데이터를 모두 삭제. 카카오 토큰을 같이 보내면 카카오 연결도 끊음 */
+  /** 회원 탈퇴: 우리 서버의 데이터를 모두 삭제. 카카오 토큰·Apple 코드를 같이 보내면 그쪽 연결도 끊음 */
   router.delete('/', async (req, res) => {
     const login = requireLogin(res);
     if (!login) return;
     const body = parseOr400(withdrawSchema, req.body ?? {}, res);
     if (!body) return;
-    res.json({ deleted: true, ...(await auth.withdraw(login.user, body.kakaoAccessToken)) });
+    res.json({ deleted: true, ...(await auth.withdraw(login.user, body)) });
   });
 
   router.get('/taste', async (req, res) => {

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { LoginUnavailableError } from '../errors.js';
 import type { AccountRepository, Provider, User } from './accountRepository.js';
+import type { AppleRevoke } from './appleRevoke.js';
 import type { IdTokenLogin, IdTokenProfile } from './idTokenLogin.js';
 import type { KakaoLogin } from './kakaoLogin.js';
 import { PROVIDER_LABEL } from './socialLogin.js';
@@ -17,6 +18,15 @@ export interface SocialLogins {
   kakao?: KakaoLogin | null;
   google?: IdTokenLogin | null;
   apple?: IdTokenLogin | null;
+  /** 탈퇴 때 Apple 연결 끊기. 키가 없으면 null (우리 데이터만 지움) */
+  appleRevoke?: AppleRevoke | null;
+}
+
+/** 탈퇴 때 앱이 같이 보내는 값 (연결 끊기용, 모두 선택) */
+export interface WithdrawOptions {
+  kakaoAccessToken?: string;
+  /** 탈퇴 직전에 Apple 에서 새로 받은 authorizationCode */
+  appleAuthorizationCode?: string;
 }
 
 export class AuthService {
@@ -57,17 +67,24 @@ export class AuthService {
     await this.accounts.removeSession(hash(token));
   }
 
-  /** 회원 탈퇴. 카카오 연결 끊기에 실패해도 우리 데이터는 반드시 지움 */
-  async withdraw(user: User, kakaoAccessToken?: string): Promise<{ kakaoUnlinked: boolean }> {
+  /** 회원 탈퇴. 카카오·Apple 연결 끊기에 실패해도 우리 데이터는 반드시 지움 */
+  async withdraw(user: User, opts: WithdrawOptions = {}): Promise<{ kakaoUnlinked: boolean; appleUnlinked: boolean }> {
     await this.accounts.removeUser(user.id);
-    const { kakao } = this.logins;
-    if (user.provider !== 'kakao' || !kakaoAccessToken || !kakao) return { kakaoUnlinked: false };
-    try {
-      return { kakaoUnlinked: await kakao.unlink(kakaoAccessToken, user.providerUserId) };
-    } catch (e) {
-      console.warn('[kakao] 연결 끊기 실패:', (e as Error).message);
-      return { kakaoUnlinked: false };
-    }
+    const { kakao, appleRevoke } = this.logins;
+    const unlink = async (name: string, run: () => Promise<boolean>) => {
+      try {
+        return await run();
+      } catch (e) {
+        console.warn(`[${name}] 연결 끊기 실패:`, (e as Error).message);
+        return false;
+      }
+    };
+    const { kakaoAccessToken: kt, appleAuthorizationCode: code } = opts;
+    return {
+      kakaoUnlinked: user.provider === 'kakao' && kt && kakao ? await unlink('kakao', () => kakao.unlink(kt, user.providerUserId)) : false,
+      appleUnlinked:
+        user.provider === 'apple' && code && appleRevoke ? await unlink('apple', () => appleRevoke.revoke(code, user.providerUserId)) : false,
+    };
   }
 
   private async verify(provider: Provider, socialToken: string): Promise<IdTokenProfile> {

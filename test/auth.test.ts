@@ -268,7 +268,7 @@ describe.each([
     await auth(request(app).post('/api/courses')).send({ draftId });
 
     const res = await auth(request(app).delete('/api/me')).send({ kakaoAccessToken: `kakao-${who}` });
-    expect(res.body).toEqual({ deleted: true, kakaoUnlinked: true });
+    expect(res.body).toEqual({ deleted: true, kakaoUnlinked: true, appleUnlinked: false });
     expect((await bearer(request(app).get('/api/me'), other.token)).status).toBe(401);
 
     const again = await login(app, who);
@@ -283,10 +283,10 @@ describe.each([
     kakaoLogin.unlink.mockRejectedValue(new Error('down'));
     const app = appWith({ kakaoLogin });
     const a = await login(app);
-    expect((await bearer(request(app).delete('/api/me'), a.token)).body).toEqual({ deleted: true, kakaoUnlinked: false });
+    expect((await bearer(request(app).delete('/api/me'), a.token)).body).toEqual({ deleted: true, kakaoUnlinked: false, appleUnlinked: false });
     const b = await login(app);
     const res = await bearer(request(app).delete('/api/me'), b.token).send({ kakaoAccessToken: 'kakao-1' });
-    expect(res.body).toEqual({ deleted: true, kakaoUnlinked: false });
+    expect(res.body).toEqual({ deleted: true, kakaoUnlinked: false, appleUnlinked: false });
   });
 });
 

@@ -25,6 +25,11 @@ const envSchema = z.object({
   }),
   /** iOS 앱의 Bundle ID (쉼표로 여러 개). 비워 두면 Apple 로그인이 꺼짐 */
   APPLE_CLIENT_IDS: list,
+  /** 탈퇴 때 Apple 연결 끊기용 (애플 유료 개발자 계정). 셋 다 있어야 켜짐, 비워 두면 우리 데이터만 지움 */
+  APPLE_TEAM_ID: z.string().trim().default('').refine((v) => v === '' || /^[A-Z0-9]{10}$/.test(v), { error: 'APPLE_TEAM_ID 는 영문 대문자·숫자 10자예요' }),
+  APPLE_KEY_ID: z.string().trim().default('').refine((v) => v === '' || /^[A-Z0-9]{10}$/.test(v), { error: 'APPLE_KEY_ID 는 영문 대문자·숫자 10자예요' }),
+  /** .p8 파일 내용. 한 줄로 넣을 때는 줄바꿈을 \n 으로 */
+  APPLE_PRIVATE_KEY: z.string().trim().default(''),
   DATABASE_URL: z.string().trim().default(''),
   /** 쉼표로 여러 개. 끝의 / 는 떼어 냄 (브라우저가 보내는 Origin 에는 / 가 없음) */
   CORS_ORIGINS: z
@@ -33,4 +38,9 @@ const envSchema = z.object({
     .transform((v) => v.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean)),
 });
 
-export const config = envSchema.parse(process.env);
+export const config = envSchema
+  .refine((c) => [c.APPLE_TEAM_ID, c.APPLE_KEY_ID, c.APPLE_PRIVATE_KEY].every(Boolean) || ![c.APPLE_TEAM_ID, c.APPLE_KEY_ID, c.APPLE_PRIVATE_KEY].some(Boolean), {
+    error: 'APPLE_TEAM_ID·APPLE_KEY_ID·APPLE_PRIVATE_KEY 는 셋 다 넣거나 셋 다 비워 주세요',
+  })
+  .refine((c) => !c.APPLE_TEAM_ID || c.APPLE_CLIENT_IDS.length > 0, { error: 'Apple 연결 끊기를 쓰려면 APPLE_CLIENT_IDS(앱 Bundle ID)도 필요해요' })
+  .parse(process.env);

@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { InMemoryAccountRepository, type AccountRepository, type UserData } from './auth/accountRepository.js';
 import { AuthService } from './auth/authService.js';
 import type { IdTokenLogin } from './auth/idTokenLogin.js';
+import type { AppleRevoke } from './auth/appleRevoke.js';
 import type { KakaoLogin } from './auth/kakaoLogin.js';
 import { InvalidSocialTokenError, PROVIDER_LABEL, SocialLoginUnavailableError } from './auth/socialLogin.js';
 import { InMemoryCartRepository, type CartRepository } from './cart/cartRepository.js';
@@ -42,6 +43,8 @@ export interface AppOptions {
   kakaoLogin?: KakaoLogin | null;
   googleLogin?: IdTokenLogin | null;
   appleLogin?: IdTokenLogin | null;
+  /** 탈퇴 때 Apple 연결 끊기 (APPLE_TEAM_ID·APPLE_KEY_ID·APPLE_PRIVATE_KEY 가 있을 때) */
+  appleRevoke?: AppleRevoke | null;
   /** 회원·로그인 상태. 없으면 메모리에 저장 */
   accounts?: AccountRepository;
   /** 로그인 없이 X-User-Id 로 쓸 수 있는지. 배포 환경(NODE_ENV=production)에서는 기본으로 꺼짐 */
@@ -65,6 +68,7 @@ export function createApp(opts: AppOptions) {
     kakao: opts.kakaoLogin,
     google: opts.googleLogin,
     apple: opts.appleLogin,
+    appleRevoke: opts.appleRevoke,
   });
   const allowGuest = opts.allowGuest ?? process.env.NODE_ENV !== 'production';
 

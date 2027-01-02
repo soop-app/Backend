@@ -3,6 +3,7 @@ import express from 'express';
 import pg from 'pg';
 import { createApp } from './app.js';
 import type { AccountRepository } from './auth/accountRepository.js';
+import { AppleRevokeClient } from './auth/appleRevoke.js';
 import { IdTokenLoginClient } from './auth/idTokenLogin.js';
 import { KakaoLoginClient } from './auth/kakaoLogin.js';
 import { PostgresAccountRepository } from './auth/postgresAccountRepository.js';
@@ -56,6 +57,11 @@ const googleLogin = config.GOOGLE_CLIENT_IDS.length ? new IdTokenLoginClient('go
 console.log(googleLogin ? 'Google 로그인: 켜짐' : 'Google 로그인: 꺼짐 (GOOGLE_CLIENT_IDS 없음)');
 const appleLogin = config.APPLE_CLIENT_IDS.length ? new IdTokenLoginClient('apple', config.APPLE_CLIENT_IDS) : null;
 console.log(appleLogin ? 'Apple 로그인: 켜짐' : 'Apple 로그인: 꺼짐 (APPLE_CLIENT_IDS 없음)');
+// 연결 끊기는 실제 앱의 Bundle ID 로만 할 수 있어서 APPLE_CLIENT_IDS 의 첫 번째 값을 씀
+const appleRevoke = config.APPLE_TEAM_ID
+  ? new AppleRevokeClient({ teamId: config.APPLE_TEAM_ID, keyId: config.APPLE_KEY_ID, privateKey: config.APPLE_PRIVATE_KEY, clientId: config.APPLE_CLIENT_IDS[0]! })
+  : null;
+console.log(appleRevoke ? `Apple 탈퇴 연결 끊기: 켜짐 (${config.APPLE_CLIENT_IDS[0]})` : 'Apple 탈퇴 연결 끊기: 꺼짐 (APPLE_TEAM_ID·APPLE_KEY_ID·APPLE_PRIVATE_KEY 없음)');
 if (process.env.NODE_ENV !== 'production') {
   console.log('개발 모드: 로그인 없이 X-User-Id 로도 쓸 수 있어요. 배포할 때는 꼭 NODE_ENV=production 으로 켜세요.');
 }
@@ -67,7 +73,7 @@ if (process.env.NODE_ENV !== 'production') {
   const testPage = fileURLToPath(new URL('../dev/test.html', import.meta.url));
   server.get('/test', (_req, res) => res.sendFile(testPage));
 }
-server.use(createApp({ places, regions, kakao, carts, savedCourses, tastes, accounts, kakaoLogin, googleLogin, appleLogin, travel, corsOrigins: config.CORS_ORIGINS }));
+server.use(createApp({ places, regions, kakao, carts, savedCourses, tastes, accounts, kakaoLogin, googleLogin, appleLogin, appleRevoke, travel, corsOrigins: config.CORS_ORIGINS }));
 server.listen(config.PORT, () => {
   console.log(`서버 실행 중: http://localhost:${config.PORT}`);
   if (process.env.NODE_ENV !== 'production') console.log(`테스트 페이지: http://localhost:${config.PORT}/test`);
