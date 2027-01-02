@@ -87,6 +87,92 @@ describe('KakaoTravelTimes', () => {
   });
 });
 
+/** 카카오맵 대중교통 경로 조회 공식 문서의 응답 모양 */
+const ride = (totalTime: number, name = '2호선') => ({
+  properties: { type: 'SUBWAY', totalDistance: 9000, totalTime, transfers: 0, fare: { value: 1550 } },
+  steps: [
+    { properties: { type: 'WALKING', guidance: '걷기', distance: 200, time: 181 } },
+    { properties: { type: 'SUBWAY', guidance: '', distance: 8800, time: 900, stops: [{ name: '강남' }, { name: '역삼' }, { name: '성수' }], vehicles: [{ name, type: '일반' }] } },
+  ],
+});
+const transitOk = (...routes: unknown[]) => ({ status: 'OK', properties: { total: routes.length }, routes });
+
+describe('KakaoTravelTimes 대중교통', () => {
+  const FAR = { lat: 37.4979, lng: 127.0276 }; // 강남역 (A 에서 약 5.7km)
+  const MID = { lat: 37.5526, lng: 127.0557 }; // A 에서 약 890m
+
+  it('공식 문서의 주소·요청 이름, 가장 빠른 경로, 노선·요금 안내', async () => {
+    const { c, calls } = client(() => json(transitOk(ride(2400, '느린 길'), ride(1501))));
+    expect(await c.leg(FAR, A, 'transit')).toEqual({
+      minutes: 26, distanceMeters: 9000, estimated: false,
+      transit: {
+        transfers: 0, farePerPerson: 1550,
+        steps: [
+          { type: 'walk', minutes: 4, lines: [], from: null, to: null },
+          { type: 'subway', minutes: 15, lines: ['2호선'], from: '강남', to: '성수' },
+        ],
+      },
+    });
+    expect(calls[0]!.origin + calls[0]!.pathname).toBe('https://dapi.kakao.com/v2/routing/publictraffic');
+    expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({ start_x: '127.0276', start_y: '37.4979', end_x: '127.0557', end_y: '37.5446' });
+  });
+
+  it('가까운 곳은 대중교통을 조회하지 않고 도보 길찾기', async () => {
+    const { c, calls } = client(() => json(walkOk(150, 120)));
+    expect(await c.leg(A, B, 'transit')).toEqual({ minutes: 2, distanceMeters: 150, estimated: false, mode: 'walk' });
+    expect(calls.map((u) => u.pathname)).toEqual(['/v2/routing/walk']);
+  });
+
+  it('조회해 보니 걷는 게 더 빠르면 도보', async () => {
+    const { c } = client((u) => json(u.pathname.endsWith('walk') ? walkOk(1200, 1000) : transitOk(ride(1800))));
+    expect(await c.leg(A, MID, 'transit')).toMatchObject({ mode: 'walk', minutes: 17 });
+  });
+
+  it('도보 추정이 더 빨라도 실제 도보가 더 느리면 대중교통', async () => {
+    const { c } = client((u) => json(u.pathname.endsWith('walk') ? walkOk(3000, 2400) : transitOk(ride(1800))));
+    const leg = await c.leg(A, MID, 'transit');
+    expect(leg.minutes).toBe(30);
+    expect(leg.mode).toBeUndefined();
+  });
+
+  it.each([
+    ['경로 없음', () => json({ status: 'NO_RESULTS' })],
+    ['형식이 다른 응답', () => json({ status: 'OK', routes: [{}] })],
+    ['쿼터 초과', () => json({}, 429)],
+  ])('%s → 추정으로 대신, 노선 안내 없음', async (_n, respond) => {
+    const { c, fallbacks } = client(respond);
+    const leg = await c.leg(FAR, A, 'transit');
+    expect(leg.estimated).toBe(true);
+    expect(leg.minutes).toBeGreaterThan(0);
+    expect(leg.transit).toBeUndefined();
+    expect(fallbacks).toHaveLength(1);
+  });
+
+  it('카카오 규칙: 대중교통 결과는 캐시하지 않음', async () => {
+    const { c, calls } = client(() => json(transitOk(ride(1500))));
+    await c.leg(FAR, A, 'transit');
+    await c.leg(FAR, A, 'transit');
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('대중교통 코스 저장', () => {
+  it('최적 경로에는 노선 안내가 있고, 저장한 코스에는 없음', async () => {
+    const transit = { transfers: 0, farePerPerson: 1550, steps: [] };
+    const travel: TravelTimes = { leg: async () => ({ minutes: 20, distanceMeters: 9000, estimated: false, transit }) };
+    const app = createApp({ places: new InMemoryPlaceRepository(SEED_PLACES), kakao: null, travel, rateLimitPerMinute: 10_000 });
+    const as = (r: request.Test) => r.set('X-User-Id', 'transit-user-0001');
+    await as(request(app).post('/api/cart/items')).send({ placeId: 'db:1' });
+    const settings = { start: { name: '강남역', lat: 37.4979, lng: 127.0276 }, transport: 'transit', budgetMin: null, budgetMax: null };
+    expect((await as(request(app).put('/api/cart/settings')).send(settings)).status).toBe(200);
+    const made = (await as(request(app).post('/api/courses/optimize')).send({ date: '2026-11-14', startTime: '13:00' })).body;
+    expect(made.transport).toBe('transit');
+    expect(made.stops[0].travelFromPrevious).toEqual({ mode: 'transit', minutes: 20, distanceMeters: 9000, estimated: false, transit });
+    const saved = (await as(request(app).post('/api/courses')).send({ draftId: made.draftId })).body;
+    expect(saved.course.stops[0].travelFromPrevious).toMatchObject({ mode: 'transit', transit: null });
+  });
+});
+
 describe('최적 경로 + 실제 길찾기', () => {
   const USER = 'route-user-0001';
   /** 가짜 길찾기: 구간마다 정해 둔 시간 (모르면 10분) */

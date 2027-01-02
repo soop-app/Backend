@@ -6,7 +6,7 @@ import { recommendCourse, type RecommendDeps } from '../recommend/recommendCours
 import { SAVED_MAX } from '../saved/savedCourseRepository.js';
 import type { SavedCourseService } from '../saved/savedCourseService.js';
 import { dayOfWeek, parseHHmm } from '../time.js';
-import { dateStr, hhmm, parseOr400, requireUserId, toKorean } from './common.js';
+import { dateStr, hhmm, parseOr400, requireUserId, toKorean, transportSchema } from './common.js';
 
 const budgetWon = (name: string) =>
   z
@@ -38,7 +38,7 @@ export const optimizeRequestSchema = z
         error: 'lat과 lng는 함께 보내야 해요',
       })
       .optional(),
-    transport: z.enum(['walk', 'car'], { error: 'transport는 "walk" 또는 "car"여야 해요' }).optional(),
+    transport: transportSchema.optional(),
     budgetMin: budgetWon('budgetMin(2인 최소 예산)').nullable().optional(),
     budgetMax: budgetWon('budgetMax(2인 최대 예산)').nullable().optional(),
   })
@@ -84,7 +84,7 @@ export const courseRequestSchema = z
       .int({ error: 'budget(예산)은 소수점 없는 숫자여야 해요' })
       .min(0, { error: 'budget(예산)은 0원 이상이어야 해요' })
       .max(10_000_000, { error: 'budget(예산)은 1,000만 원까지만 돼요' }), // 두 사람 합산, 원
-    transport: z.enum(['walk', 'car'], { error: 'transport는 "walk" 또는 "car"여야 해요' }),
+    transport: transportSchema,
     mustVisit: z
       .string({ error: 'mustVisit은 글자로 보내 주세요' })
       .trim()

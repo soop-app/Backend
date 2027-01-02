@@ -71,7 +71,7 @@ export interface RecommendDeps {
 
 /** 카테고리별 우리 DB 후보가 이보다 적으면 카카오로 보충 */
 const MIN_DB_PER_CATEGORY = 2;
-const SEARCH_RADIUS: Record<Transport, number> = { walk: 1500, car: 5000 };
+const SEARCH_RADIUS: Record<Transport, number> = { walk: 1500, car: 5000, transit: 5000 };
 const MEAL_WINDOWS: Array<[number, number]> = [
   [11 * 60, 14 * 60], // 점심
   [17 * 60, 20 * 60 + 30], // 저녁
@@ -180,7 +180,7 @@ export async function recommendCourse(req: CourseRequest, deps: RecommendDeps): 
 
   const evaluate = (c: Candidate) => {
     if (used.has(c.key)) return null;
-    const travel = prev ? estimateTravel(prev, c, req.transport) : { minutes: 0, distanceMeters: 0 };
+    const travel: ReturnType<typeof estimateTravel> = prev ? estimateTravel(prev, c, req.transport) : { minutes: 0, distanceMeters: 0 };
     const arrive = now + travel.minutes;
     const leave = arrive + c.stayMinutes;
     if (leave > req.endMinutes) return null;
@@ -241,7 +241,7 @@ export async function recommendCourse(req: CourseRequest, deps: RecommendDeps): 
       hoursVerified: c.hours !== null,
       isMustVisit: c.key === mustVisit?.key,
       travelFromPrevious: prev
-        ? { mode: req.transport, minutes: e.travel.minutes, distanceMeters: e.travel.distanceMeters, estimated: true }
+        ? { mode: e.travel.mode ?? req.transport, minutes: e.travel.minutes, distanceMeters: e.travel.distanceMeters, estimated: true }
         : null,
     });
     used.add(c.key);

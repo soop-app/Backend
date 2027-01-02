@@ -3,7 +3,7 @@ import { ConflictError, PlaceNotFoundError } from '../errors.js';
 import type { PlaceRepository } from '../places/placeRepository.js';
 import type { KakaoPlaces } from '../places/placeSearch.js';
 import { kakaoLinkPoint, kakaoMapUrl } from '../places/placeView.js';
-import { estimatedTravelTimes, type Leg, type TravelTimes } from '../routing/travelTimes.js';
+import { estimatedTravelTimes, type Leg, type TransitRoute, type TravelTimes } from '../routing/travelTimes.js';
 import { formatMinutes } from '../time.js';
 import type { Category, LatLng, Transport } from '../types.js';
 import { estimateTravel } from '../geo.js';
@@ -42,7 +42,14 @@ export interface CourseStop {
   costPerPerson: number | null;
   priceVerified: boolean;
   hoursVerified: boolean;
-  travelFromPrevious: { mode: Transport; minutes: number; distanceMeters: number; estimated: boolean };
+  /** mode: 대중교통 코스라도 걷는 게 빠른 구간은 'walk'. transit: 버스·지하철 노선 안내 (없으면 null) */
+  travelFromPrevious: {
+    mode: Transport;
+    minutes: number;
+    distanceMeters: number;
+    estimated: boolean;
+    transit: TransitRoute | null;
+  };
   mapUrl: string;
   /** 이전 위치 → 이 장소 길찾기 (카카오맵) */
   directionsUrl: string;
@@ -53,8 +60,11 @@ export interface CourseResult {
   transport: Transport;
   start: { name: string; lat: number; lng: number; departAt: string };
   stops: CourseStop[];
-  /** 코스 전체를 카카오맵 길찾기로 여는 링크 ('지도 앱으로 길찾기') */
-  directionsUrl: string;
+  /**
+   * 코스 전체를 카카오맵 길찾기로 여는 링크 ('지도 앱으로 길찾기')
+   * 카카오맵 대중교통 링크는 경유지를 못 넣어서, 대중교통으로 2곳 이상 가면 null → stops[].directionsUrl 사용
+   */
+  directionsUrl: string | null;
   dropped: Array<{ placeId: string; name: string; reason: string }>;
   summary: {
     startAt: string;
@@ -83,7 +93,7 @@ const directions = (from: LatLng & { name: string }, to: LatLng & { name: string
  * 형식: https://apis.map.kakao.com/web/guide/ (경유지 최대 5개, 장바구니가 최대 5곳이라 경유지는 많아야 4개)
  */
 const wholeRoute = (mode: Transport, points: Array<LatLng & { name: string }>) =>
-  `https://map.kakao.com/link/by/${mode}/${points.map((p) => kakaoLinkPoint(p.name, p)).join('/')}`;
+  `https://map.kakao.com/link/by/${mode === 'transit' ? 'traffic' : mode}/${points.map((p) => kakaoLinkPoint(p.name, p)).join('/')}`;
 
 export class CourseService {
   constructor(
@@ -182,6 +192,7 @@ export class CourseService {
     const stops: CourseStop[] = plan.stops.map((s, idx) => {
       const item = byId.get(s.place.placeId)!;
       const here = { name: s.place.name, lat: s.place.lat, lng: s.place.lng };
+      const mode = s.travel.mode ?? transport;
       const stop: CourseStop = {
         order: idx + 1,
         placeId: s.place.placeId,
@@ -203,13 +214,14 @@ export class CourseService {
         priceVerified: item.place.priceVerified,
         hoursVerified: s.place.hours !== null,
         travelFromPrevious: {
-          mode: transport,
+          mode,
           minutes: s.travel.minutes,
           distanceMeters: s.travel.distanceMeters,
           estimated: s.travel.estimated,
+          transit: s.travel.transit ?? null,
         },
         mapUrl: item.place.mapUrl || kakaoMapUrl(here.name, here),
-        directionsUrl: directions(prev, here),
+        directionsUrl: transport === 'transit' ? wholeRoute(mode, [prev, here]) : directions(prev, here),
       };
       prev = here;
       return stop;
@@ -224,6 +236,9 @@ export class CourseService {
     if (stops.some((s) => s.travelFromPrevious.estimated)) {
       warnings.push('일부 이동 시간은 길찾기 대신 직선거리로 계산한 추정치예요.');
     }
+    if (stops.some((s) => s.travelFromPrevious.mode === 'transit')) {
+      warnings.push('버스·지하철 시간은 출발 시각을 반영하지 않아요. 막차와 배차는 출발 전에 카카오맵에서 확인하세요.');
+    }
     if (stops.some((s) => !s.priceVerified || !s.hoursVerified)) {
       warnings.push('카카오에서 찾은 장소는 가격·영업시간이 확인되지 않아 비용·시간 계산이 정확하지 않을 수 있어요.');
     }
@@ -237,7 +252,7 @@ export class CourseService {
       transport,
       start: { ...start, departAt: formatMinutes(req.startMinutes) },
       stops,
-      directionsUrl: wholeRoute(transport, [start, ...stops]),
+      directionsUrl: transport === 'transit' && stops.length > 1 ? null : wholeRoute(stops.length === 1 ? stops[0]!.travelFromPrevious.mode : transport, [start, ...stops]),
       dropped: plan.dropped.map((d) => ({ placeId: d.place.placeId, name: d.place.name, reason: d.reason })),
       summary: {
         startAt: formatMinutes(req.startMinutes),

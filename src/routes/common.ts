@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { User } from '../auth/accountRepository.js';
 import type { AuthService } from '../auth/authService.js';
 import { dayOfWeek, parseHHmm } from '../time.js';
+import { TRANSPORTS } from '../types.js';
 
 export const hhmm = z
   .string({ error: 'HH:mm 형식의 시간을 넣어 주세요 (예: "13:00")' })
@@ -11,6 +12,8 @@ export const hhmm = z
 export const dateStr = z
   .string({ error: 'date를 넣어 주세요 (예: "2026-11-14")' })
   .refine((v) => dayOfWeek(v) !== null, { error: 'YYYY-MM-DD 형식의 실제 날짜여야 해요' });
+
+export const transportSchema = z.enum(TRANSPORTS, { error: 'transport는 "walk", "car", "transit" 중 하나여야 해요' });
 
 /** zod 가 영어로 만든 메시지가 남아 있으면 한글로 바꿉니다. */
 export function toKorean(issue: z.core.$ZodIssue): { field: string; message: string } {

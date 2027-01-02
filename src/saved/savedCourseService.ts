@@ -40,6 +40,12 @@ const summary = (s: SavedCourse): SavedCourseSummary => ({
   savedAt: s.savedAt,
 });
 
+/** 카카오가 대중교통 조회 결과의 보관을 허용하지 않아서, 노선·요금 안내는 빼고 저장 */
+const withoutTransitRoutes = (c: CourseResult): CourseResult => ({
+  ...c,
+  stops: c.stops.map((s) => ({ ...s, travelFromPrevious: { ...s.travelFromPrevious, transit: null } })),
+});
+
 const detail = (s: SavedCourse): SavedCourseDetail => ({ ...summary(s), course: s.course });
 
 /** 앱이 지역을 안 보냈을 때: 첫 장소 주소에서 구 이름을 꺼냄 ("서울 성동구 …" → "성동구") */
@@ -84,7 +90,7 @@ export class SavedCourseService {
       draftId: req.draftId,
       title: req.title ?? (region ? `${region} 데이트` : '우리의 데이트'),
       region,
-      course: draft.course,
+      course: withoutTransitRoutes(draft.course),
       savedAt: new Date(this.now()).toISOString(),
     });
     if (r === 'full') {

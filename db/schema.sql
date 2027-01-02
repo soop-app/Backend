@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS cart_settings (
   start_name  TEXT,
   start_lat   DOUBLE PRECISION CHECK (start_lat BETWEEN -90 AND 90),
   start_lng   DOUBLE PRECISION CHECK (start_lng BETWEEN -180 AND 180),
-  transport   TEXT NOT NULL DEFAULT 'walk' CHECK (transport IN ('walk', 'car')),
+  transport   TEXT NOT NULL DEFAULT 'walk' CHECK (transport IN ('walk', 'car', 'transit')),
   budget_min  INTEGER CHECK (budget_min >= 0),
   budget_max  INTEGER CHECK (budget_max >= 0),
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -97,6 +97,10 @@ CREATE TABLE IF NOT EXISTS cart_settings (
   CHECK ((start_name IS NULL) = (start_lat IS NULL) AND (start_lat IS NULL) = (start_lng IS NULL)),
   CHECK (budget_min IS NULL OR budget_max IS NULL OR budget_min <= budget_max)
 );
+
+-- v0.7: 이동수단에 대중교통(버스·지하철) 추가. 예전에 만든 DB 의 규칙도 바꿈
+ALTER TABLE cart_settings DROP CONSTRAINT IF EXISTS cart_settings_transport_check;
+ALTER TABLE cart_settings ADD CONSTRAINT cart_settings_transport_check CHECK (transport IN ('walk', 'car', 'transit'));
 
 -- v0.4: 저장한 데이트 코스
 -- course 에는 저장한 순간의 최적 경로 결과(장소 순서·시간·비용)를 통째로 넣습니다.

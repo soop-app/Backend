@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { CartService } from '../cart/cartService.js';
-import { parseOr400, requireUserId } from './common.js';
+import { parseOr400, requireUserId, transportSchema } from './common.js';
 
 const placeId = z
   .string({ error: 'placeId를 넣어 주세요 (예: "db:1")' })
@@ -32,7 +32,7 @@ const settingsSchema = z
       )
       .strict()
       .nullable(),
-    transport: z.enum(['walk', 'car'], { error: 'transport는 "walk" 또는 "car"여야 해요' }),
+    transport: transportSchema,
     budgetMin: won('budgetMin(2인 최소 예산)'),
     budgetMax: won('budgetMax(2인 최대 예산)'),
   })

@@ -55,7 +55,7 @@ try {
   ok = kakaoStops > 0 && !result.warnings.some((w) => w.includes('실패'));
 
   log('');
-  log('[3] 길찾기: 잠실역 → 롯데월드몰 (도보·자동차)');
+  log('[3] 길찾기: 잠실역 → 롯데월드몰 (도보·자동차), 잠실역 → 성수역 (대중교통)');
   const fallbacks: string[] = [];
   const travel = new KakaoTravelTimes(config.KAKAO_REST_API_KEY, fetch, 5000, Date.now, (r) => fallbacks.push(r));
   const from = { lat: 37.5133, lng: 127.1001 };
@@ -64,6 +64,9 @@ try {
     const leg = await travel.leg(from, to, mode);
     log(`  ${mode === 'walk' ? '도보' : '자동차'}: ${leg.minutes}분, ${leg.distanceMeters}m ${leg.estimated ? '(실패 → 직선거리 추정)' : '(실제 길찾기)'}`);
   }
+  const ride = await travel.leg(from, { lat: 37.5446, lng: 127.0557 }, 'transit');
+  log(`  대중교통: ${ride.minutes}분, ${ride.distanceMeters}m ${ride.estimated ? '(실패 → 직선거리 추정)' : '(실제 길찾기)'}`);
+  for (const s of ride.transit?.steps ?? []) log(`    - ${s.type} ${s.minutes}분 ${s.lines.join('·')} ${s.from ?? ''} → ${s.to ?? ''}`);
   for (const f of fallbacks) log(`  길찾기 실패 이유: ${f}`);
   if (fallbacks.length > 0) {
     log('  ※ 장소 검색은 되지만 길찾기는 실패했어요. 위 실패 이유를 Claude에게 보내 주세요.');

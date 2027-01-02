@@ -14,7 +14,9 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   activity: '체험',
 };
 
-export type Transport = 'walk' | 'car';
+/** 이동수단. 도보=walk, 자동차=car, 대중교통(버스·지하철)=transit */
+export const TRANSPORTS = ['walk', 'car', 'transit'] as const;
+export type Transport = (typeof TRANSPORTS)[number];
 
 /** 영업시간 한 줄. day: 0=일 ... 6=토, open/close: "HH:mm". 브레이크 타임이 있으면 같은 요일이 두 줄 이상 */
 export interface OpeningHours {

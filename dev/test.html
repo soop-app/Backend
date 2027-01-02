@@ -68,7 +68,7 @@
         <label>출발 위치<input name="start" value="잠실역" required maxlength="50"></label>
         <button type="button" id="findStart">위치 찾기</button>
         <label id="startPick" hidden>검색 결과에서 고르기<select name="startPick"></select></label>
-        <label>이동<select name="transport"><option value="walk">도보</option><option value="car">자동차</option></select></label>
+        <label>이동<select name="transport"><option value="walk">도보</option><option value="car">자동차</option><option value="transit">버스·지하철</option></select></label>
         <label>날짜<input type="date" name="date" required></label>
         <label>시작<input type="time" name="startTime" value="13:00" required></label>
         <label>끝 (선택)<input type="time" name="endTime" value="19:00"></label>
@@ -210,13 +210,13 @@ $('routeForm').onsubmit = (ev) => {
     if (f.get('endTime')) body.endTime = f.get('endTime');
     if (f.get('budgetMax')) body.budgetMax = Number(f.get('budgetMax'));
     const r = await api('POST', '/api/courses/optimize', body), s = r.summary;
-    const way = r.transport === 'walk' ? '도보' : '자동차';
+    const WAY = { walk: '도보', car: '자동차', transit: '버스·지하철' };
     $('route').replaceChildren(
-      el('div', { className: 'sum' }, el('strong', {}, `${s.startAt} ~ ${s.endAt}`), ` · ${s.placeCount}곳 · 이동 ${s.travelMinutes}분 `, link(r.directionsUrl, '코스 전체 길찾기'), el('br'),
+      el('div', { className: 'sum' }, el('strong', {}, `${s.startAt} ~ ${s.endAt}`), ` · ${s.placeCount}곳 · 이동 ${s.travelMinutes}분 `, r.directionsUrl ? link(r.directionsUrl, '코스 전체 길찾기') : '', el('br'),
         s.unknownPriceCount === s.placeCount ? '2인 비용을 알 수 없어요' : `2인 ${won(s.costForTwo)}`, s.unknownPriceCount ? ` (가격 미확인 ${s.unknownPriceCount}곳 제외)` : '', s.budgetLeft !== null && s.unknownPriceCount < s.placeCount ? ` · ${s.budgetLeft < 0 ? '예산 초과 ' + won(-s.budgetLeft) : '남은 예산 ' + won(s.budgetLeft)}` : ''),
       el('ol', { className: 'list' }, el('li', {}, `${r.start.departAt} ${r.start.name} 출발`), ...r.stops.map((p) => {
         const t = p.travelFromPrevious;
-        return el('li', {}, el('div', { className: 'move' }, `${way} ${t.minutes}분, ${t.distanceMeters}m (${t.estimated ? '추정치' : '실제 길찾기'})`),
+        return el('li', {}, el('div', { className: 'move' }, `${WAY[t.mode]} ${t.minutes}분, ${t.distanceMeters}m (${t.estimated ? '추정치' : '실제 길찾기'})${t.transit ? ' · ' + t.transit.steps.filter((s) => s.type !== 'walk').map((s) => `${s.lines.join('/')} ${s.from} → ${s.to}`).join(', ') : ''}`),
           el('h3', {}, `${p.order}. ${p.name}`),
           el('div', { className: 'sub' }, `${p.startAt} ~ ${p.leaveAt}${p.waitMinutes ? ` · ${p.waitMinutes}분 대기` : ''}${p.pinned ? ' · 필수' : ''} `, link(p.directionsUrl, '길찾기 열기')));
       })),

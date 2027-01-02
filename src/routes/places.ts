@@ -8,7 +8,7 @@ import { tasteToTags } from '../places/tags.js';
 import type { TasteRepository } from '../taste/tasteRepository.js';
 import { dayOfWeek, parseHHmm } from '../time.js';
 import { CATEGORIES } from '../types.js';
-import { commaList, dateStr, hhmm, optionalUserId, parseOr400, queryBool } from './common.js';
+import { commaList, dateStr, hhmm, optionalUserId, parseOr400, queryBool, transportSchema } from './common.js';
 
 const won = (name: string) =>
   z.coerce
@@ -34,7 +34,7 @@ export const searchQuerySchema = z
     startTime: hhmm.optional(),
     endTime: hhmm.optional(),
     openOnly: queryBool.optional().default(false),
-    transport: z.enum(['walk', 'car'], { error: 'transport는 "walk" 또는 "car"여야 해요' }).optional().default('walk'),
+    transport: transportSchema.optional().default('walk'),
     sort: z
       .enum(['recommended', 'price', 'distance'], { error: 'sort는 recommended, price, distance 중 하나예요' })
       .optional()

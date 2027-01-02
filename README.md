@@ -128,7 +128,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 | openOnly | `true` | 그 시간에 영업 중인 곳만 (date 필요) |
 | sort | `recommended` / `price` / `distance` | 추천순·가격순·거리순 |
 | tags | `조용함,감성` | 취향 태그 → `matchPercent` 계산. 안 보내면 저장한 취향을 써요 |
-| transport | `walk` / `car` | 검색 반경 (도보 1.5km, 차 5km) |
+| transport | `walk` / `car` / `transit` | 검색 반경 (도보 1.5km, 차·대중교통 5km) |
 
 응답의 장소 하나: `id, source(db/kakao), name, category, categoryLabel, subCategory(예: 소품샵), description, imageUrl(null이면 기본 이미지), address, lat, lng, nearestStation{name, walkMinutes}, pricePerPerson, priceVerified, isIndoor, stayMinutes, hoursOnDate{open, close, breaks[{start, end}]}, openStatus(open/closed/unknown), matchPercent, mapUrl, inCart`
 
@@ -179,7 +179,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
   "budgetMax": 80000
 }
 ```
-- 네 값을 **매번 모두** 보내요 (통째로 바꿈). 안 정한 값은 `null` (`transport` 제외: `"walk"` / `"car"`).
+- 네 값을 **매번 모두** 보내요 (통째로 바꿈). 안 정한 값은 `null` (`transport` 제외: `"walk"` 도보 / `"car"` 자동차 / `"transit"` 버스·지하철).
 - 출발 위치는 **좌표까지 함께** 저장해요. 좌표 없이 이름만 보내면 400.
 - 처음 상태: `{ start: null, transport: "walk", budgetMin: null, budgetMax: null }`
 
@@ -220,7 +220,11 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - 예산은 **2인 기준**. `budgetMin`, `budgetMax` 중 하나라도 보내면 저장된 예산은 안 써요. `null`은 "예산 없음".
 - `start`에 좌표가 없으면 이름으로 카카오에서 찾아요.
 - 순서 정하는 규칙: ① 필수 고정 장소는 반드시 포함 → ② 가능한 많은 장소 포함 → ③ 이동+대기 시간이 가장 짧게 → ④ 같으면 사용자가 정한 순서에 가깝게
-- **이동 시간은 카카오 길찾기**로 구해요: 도보는 카카오맵 도보 경로 조회, 자동차는 카카오모빌리티 길찾기(+주차 5분). 추정치로 순서를 정한 뒤 그 순서의 구간만 길찾기로 확인하고 다시 계산해요 (호출 수 절약). 길찾기가 실패하면 그 구간만 직선거리 추정으로 대신하고 `travelFromPrevious.estimated: true`로 알려줘요.
+- **이동 시간은 카카오 길찾기**로 구해요: 도보는 카카오맵 도보 경로 조회, 버스·지하철은 카카오맵 대중교통 경로 조회, 자동차는 카카오모빌리티 길찾기(+주차 5분). 추정치로 순서를 정한 뒤 그 순서의 구간만 길찾기로 확인하고 다시 계산해요 (호출 수 절약). 길찾기가 실패하면 그 구간만 직선거리 추정으로 대신하고 `travelFromPrevious.estimated: true`로 알려줘요.
+- **버스·지하철(`transit`)**: 구간마다 가장 빨리 도착하는 경로를 써요. 걷는 게 더 빠른 구간은 걷기로 바꾸고 `travelFromPrevious.mode`가 `"walk"`로 와요.
+  - `travelFromPrevious.transit`: `{ transfers, farePerPerson, steps: [{ type: "walk"/"bus"/"subway", minutes, lines: ["2호선"], from, to }] }`. 걷는 구간, 추정치, 도보·자동차 코스는 `null`이에요. 요금은 코스 비용 합계에 넣지 않아요.
+  - 코스 전체 `directionsUrl`은 장소가 2곳 이상이면 `null`이에요 (카카오맵 대중교통 링크는 경유지를 못 넣음). 구간마다 있는 `stops[].directionsUrl`을 쓰세요.
+  - 출발 시각을 보낼 수 없는 API라서 그 시각의 막차·배차는 반영되지 않아요.
 - 문 열기 전에 도착하면 기다렸다가 시작해요 (`waitMinutes`). 영업 안 하거나 시간 안에 못 넣는 장소는 `dropped`에 이유와 함께 나와요.
 - 응답: `draftId`(저장할 때 사용), `start`, `stops[]`(순서, 도착·시작·출발 시각, 머무는 시간, 1인 비용, 이전 위치에서의 이동, 지도·구간 길찾기 링크), `directionsUrl`(코스 전체를 카카오맵으로 여는 링크), `dropped[]`, `summary`(총 소요·이동·대기 시간, 1인/2인 비용, 남은 예산), `warnings[]`
 
@@ -230,7 +234,7 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 { "draftId": "최적 경로 응답의 draftId", "title": "봄날의 성수 데이트", "region": "성수동" }
 ```
 - `title`(40자까지), `region`(30자까지)은 선택. 안 보내면 첫 장소 주소의 구 이름으로 정해요 (예: "성동구 데이트").
-- 코스 내용은 보내지 않아요. 서버가 계산한 결과를 **그대로** 저장해서, 화면에서 본 것과 같고 앱에서 바꿀 수도 없어요.
+- 코스 내용은 보내지 않아요. 서버가 계산한 결과를 그대로 저장해서 (버스·지하철의 노선·요금 안내 `transit`만 카카오 규칙 때문에 빼고 `null`로 저장), 화면에서 본 것과 같고 앱에서 바꿀 수도 없어요.
 - 새로 저장하면 201, 같은 `draftId`를 또 보내면 새로 만들지 않고 200으로 같은 코스를 줘요.
 - `draftId`는 1시간 동안 쓸 수 있고, 서버를 다시 켜면 사라져요. 그때는 404 `DRAFT_NOT_FOUND` → 최적 경로를 다시 만들어요.
 - 한 사람이 최대 100개.
@@ -290,6 +294,8 @@ curl.exe -X POST http://localhost:3000/api/courses/optimize -H "X-User-Id: my-te
 - 응답에 **영업시간이나 가격 정보가 없어요.** 그래서 예산과 시간으로 거르려면 우리 DB(`places`, `place_hours`)에 직접 넣어야 해요.
 - **대량으로 수집해서 저장하면 안 돼요.** 차단될 수 있어요. 카카오 결과는 요청이 올 때만 쓰고 저장하지 않아요.
 - **도보 경로 API**(2026-07-21 신규)는 [공식 문서](https://developers.kakao.com/docs/ko/kakaomap/rest-api)의 요청·응답 형식에 맞췄어요. 2026-12-29에 실제 키로 도보·자동차 모두 확인했어요. 다시 확인하려면 `npm run test:kakao`(또는 `test-kakao.bat`) 결과의 [3]번에서 "(실제 길찾기)"가 나오는지 보세요.
+- **대중교통 경로 API**는 하루 1,000건까지 무료이고 넘으면 호출이 막혀요 (유료 설정을 켜면 건당 10원). 무료 한도는 개발자 계정에서 **처음 카카오맵을 켠 앱**에만 있어요. [쿼터 문서](https://developers.kakao.com/docs/ko/getting-started/quota) (2027-01-02 확인)
+- **도보·대중교통 시간은 저장하거나 나중에 다시 쓰면 안 된다**고 카카오가 답했어요 ([데브톡 답변](https://devtalk.kakao.com/t/153488), 2026-12-14). 대중교통은 캐시하지 않지만, 아직 남은 것: 도보 결과 6시간 캐시, 저장한 코스에 들어가는 이동 시간과 도착 시각. 팀에서 정하기
 - **상업적으로 쓸 경우**, 예를 들어 광고 수익을 붙이면 카카오모빌리티 길찾기는 무료 쿼터 안에서도 미리 제휴가 필요해요.
 
 ## 6. 실제 장소 넣기
@@ -354,6 +360,6 @@ src/time.ts, src/geo.ts       시간·거리 계산
 - [ ] Google·Apple 로그인을 실제 계정으로 확인 (클라이언트 ID·애플 유료 개발자 계정 필요), Apple 탈퇴 때 연결 끊기
 - [x] 지역 목록, 브레이크 타임, 장소 입력 양식·한 번에 넣기
 - [ ] 실제 장소 조사해서 넣기 (직접 확인한 가격·영업시간·사진)
-- [x] 이동 시간을 카카오 길찾기(도보·자동차)로 (실패 시 추정)
+- [x] 이동 시간을 카카오 길찾기(도보·자동차·버스·지하철)로 (실패 시 추정)
 - [ ] 자정을 넘기는 일정 지원하기
 - [ ] (2차) 연인 연결, 만족도 피드백, 공동 코스

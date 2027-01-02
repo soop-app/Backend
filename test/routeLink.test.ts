@@ -19,6 +19,24 @@ describe('코스 전체 길찾기 링크', () => {
     expect(points).toEqual(res.body.stops.map((s: { name: string; lat: number; lng: number }) => `${s.name},${s.lat},${s.lng}`));
   });
 
+  it('transit: 전체 링크는 경유지를 못 넣어 null, 구간 링크는 대중교통(또는 걷기)', async () => {
+    const app = appWith();
+    const start = { name: '강남역', lat: 37.4979, lng: 127.0276 };
+    const optimize = () => request(app).post('/api/courses/optimize').set('X-User-Id', USER)
+      .send({ date: '2026-11-14', startTime: '13:00', transport: 'transit', start });
+    await request(app).post('/api/cart/items').set('X-User-Id', USER).send({ placeId: 'db:1' });
+    const one = (await optimize()).body;
+    expect(one.stops[0].travelFromPrevious.mode).toBe('transit');
+    expect(one.directionsUrl).toContain('https://map.kakao.com/link/by/traffic/');
+    await request(app).post('/api/cart/items').set('X-User-Id', USER).send({ placeId: 'db:3' });
+    const two = (await optimize()).body;
+    expect(two.directionsUrl).toBeNull();
+    expect(two.stops[0].directionsUrl).toContain('/link/by/traffic/');
+    expect(two.stops[1].travelFromPrevious.mode).toBe('walk'); // 성수 안에서는 걷는 게 빠름
+    expect(two.stops[1].directionsUrl).toContain('/link/by/walk/');
+    expect(two.warnings.join(' ')).toMatch(/막차/);
+  });
+
   it('이름의 쉼표·슬래시가 링크를 깨뜨리지 않음', () => {
     expect(decodeURIComponent(kakaoLinkPoint('A,B/C 카페', { lat: 1, lng: 2 }))).toBe('A B C 카페,1,2');
     expect(decodeURIComponent(kakaoLinkPoint(',/', { lat: 1, lng: 2 }))).toBe('장소,1,2');

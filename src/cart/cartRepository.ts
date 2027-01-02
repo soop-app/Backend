@@ -1,5 +1,6 @@
 import type { UserData } from '../auth/accountRepository.js';
 import type { PlaceView } from '../places/placeView.js';
+import type { Transport } from '../types.js';
 
 /** 장바구니에 저장해 두는 장소 정보 (화면 표시·경로 계산에 필요한 최소한만) */
 export type PlaceSnapshot = Pick<
@@ -30,7 +31,7 @@ export interface CartItem {
 
 export const CART_MAX = 5;
 
-export type Transport = 'walk' | 'car';
+export type { Transport };
 
 /** 내 코스 화면 아래쪽 "코스 설정" (출발 위치 · 이동 수단 · 예산) */
 export interface CartSettings {

@@ -36,7 +36,7 @@ export interface SearchResult {
   warnings: string[];
 }
 
-const SEARCH_RADIUS: Record<Transport, number> = { walk: 1500, car: 5000 };
+const SEARCH_RADIUS: Record<Transport, number> = { walk: 1500, car: 5000, transit: 5000 };
 /** 카카오 결과 중 가까운 역을 계산해 줄 최대 개수 (카카오 사용량 보호) */
 const STATION_LOOKUP_LIMIT = 10;
 /** 상세 보기를 위해 검색된 카카오 장소를 잠깐 기억하는 시간 (대량 저장 아님) */
